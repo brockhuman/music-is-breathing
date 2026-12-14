@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "repo": "brockhuman/music-is-breathing",
+  "manager": "claude",
+  "items": [
+    {
+      "id": "readme-note",
+      "title": "Add a short note to README.md",
+      "depends_on": [],
+      "migration": false,
+      "allowlist": [
+        "README.md"
+      ],
+      "needs_human": false,
+      "status": "queued"
+    }
+  ]
+}

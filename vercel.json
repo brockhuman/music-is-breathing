@@ -1,0 +1,7 @@
+{
+  "git": {
+    "deploymentEnabled": {
+      "t3-state": false
+    }
+  }
+}
