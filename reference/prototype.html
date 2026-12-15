@@ -1,0 +1,1172 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Music Is Breathing</title>
+<meta name="claude:search" content="An original browser rhythm game. Four instruments, drums, bass, keys and lead, stand around you on highways of light while notes rush toward you in 3D. Play a phrase cleanly with J K L or a controller and that part starts playing itself, then turn to the next one and build the whole song. Synthesized music under a dusk sky, with keyboard and gamepad support.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700&family=Figtree:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--ink:#f6efe6;--dim:#a9bcc6;--panel:rgba(9,22,34,.86);--acc:#ff8a65}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:#0b1622;color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow:hidden;user-select:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+.hud{position:fixed;left:0;right:0;top:0;display:flex;justify-content:space-between;align-items:flex-start;padding:16px 20px;pointer-events:none;gap:16px;text-shadow:0 2px 12px rgba(0,0,0,.5)}
+.hud[hidden]{display:none}
+.hud .l,.hud .r{width:180px}
+.hud .r{text-align:right}
+.big{font:700 30px/1 Unbounded,sans-serif;font-variant-numeric:tabular-nums}
+.small{font-size:14px;color:var(--dim);margin-top:6px}
+.sec{flex:1;max-width:340px;text-align:center}
+.sec b{font:500 15px/1.2 Unbounded,sans-serif}
+.bar{height:4px;background:rgba(255,255,255,.14);border-radius:2px;margin-top:10px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--ink);border-radius:2px}
+.ov{position:fixed;inset:0;display:none;place-items:center;padding:20px;background:radial-gradient(ellipse at 50% 40%,rgba(6,14,22,.1),rgba(6,14,22,.72))}
+.ov.on{display:grid}
+#title{align-items:end;padding-bottom:7vh}
+.card{background:var(--panel);border:1px solid rgba(255,255,255,.09);border-radius:20px;padding:28px 30px;max-width:540px;width:100%;backdrop-filter:blur(10px);text-align:center;box-shadow:0 30px 80px rgba(0,0,0,.45)}
+h1{font:700 clamp(32px,6vw,52px)/1.05 Unbounded,sans-serif;margin:0 0 12px;letter-spacing:-.01em}
+h2{font:700 26px/1.1 Unbounded,sans-serif;margin:0 0 16px}
+p{margin:0 0 18px;color:#d7e1e6}
+.row{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-top:8px}
+button{font:600 17px Figtree,sans-serif;min-height:48px;padding:0 24px;border-radius:999px;border:0;cursor:pointer;background:rgba(255,255,255,.1);color:var(--ink)}
+button:hover{background:rgba(255,255,255,.18)}
+button.go{background:var(--acc);color:#1d0f08;font-size:20px;min-height:58px;padding:0 48px}
+button.go:hover{background:#ffa080}
+button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:3px}
+.keys{font-size:14px;color:var(--dim);margin-top:18px;line-height:1.9}
+kbd{font:600 13px Figtree,sans-serif;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.18);border-bottom-width:2px;border-radius:6px;padding:1px 7px;color:var(--ink)}
+label{display:block;text-align:left;margin:16px 0 4px;font-weight:600}
+label output{float:right;color:var(--dim);font-weight:400}
+input[type=range]{width:100%;height:32px;accent-color:var(--acc)}
+.hint{font-size:14px;color:var(--dim);text-align:left;margin:4px 0 0}
+.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:6px 0 20px}
+.stats div{background:rgba(255,255,255,.06);border-radius:12px;padding:12px}
+.stats b{display:block;font:700 26px/1.1 Unbounded,sans-serif}
+.stats span{font-size:13px;color:var(--dim)}
+@media(max-width:600px){.hud .l,.hud .r{width:110px}.big{font-size:22px}.sec b{font-size:13px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body>
+<canvas id="c"></canvas>
+<div class="hud" id="hud" hidden>
+  <div class="l"><div class="big" id="score">0</div><div class="small" id="acc">Ready</div></div>
+  <div class="sec"><b id="secName">Inhale</b><div class="bar"><i id="secBar"></i></div><div class="small" id="secSub">Section 1 of 4</div></div>
+  <div class="r"><div class="big" id="mult">×1</div><div class="small" id="streak">Streak 0</div></div>
+</div>
+
+<div class="ov on" id="title"><div class="card">
+  <h1>Music Is Breathing</h1>
+  <p>Four instruments stand around you. Play a phrase cleanly and that part comes alive and plays itself. Then turn, catch the next one, and build the whole song.</p>
+  <button class="go" id="play">Play</button>
+  <div class="keys"><kbd>J</kbd> <kbd>K</kbd> <kbd>L</kbd> hit &nbsp;·&nbsp; <kbd>A</kbd> <kbd>D</kbd> or <kbd>←</kbd> <kbd>→</kbd> turn &nbsp;·&nbsp; <kbd>Esc</kbd> pause<br>Controller: <kbd>L1</kbd> <kbd>R1</kbd> <kbd>R2</kbd> hit &nbsp;·&nbsp; D-pad turn &nbsp;·&nbsp; any button to start</div>
+  <div class="row"><button id="setT">Settings</button></div>
+</div></div>
+
+<div class="ov" id="pause"><div class="card">
+  <h2>Paused</h2>
+  <div class="row"><button class="go" id="resume">Resume</button></div>
+  <div class="row"><button id="restart">Restart song</button><button id="setP">Settings</button><button id="quit">Title</button></div>
+</div></div>
+
+<div class="ov" id="results"><div class="card">
+  <h2 id="resTitle">Song complete</h2>
+  <div class="stats">
+    <div><b id="rScore">0</b><span>Score</span></div>
+    <div><b id="rCaps">0</b><span>Parts captured</span></div>
+    <div><b id="rAcc">0%</b><span>Notes hit</span></div>
+    <div><b id="rBest">0</b><span>Best streak</span></div>
+  </div>
+  <div class="row"><button class="go" id="again">Play again</button><button id="toTitle">Title</button></div>
+</div></div>
+
+<div class="ov" id="settings"><div class="card">
+  <h2>Settings</h2>
+  <label for="off">Audio offset <output id="offV">0 ms</output></label>
+  <input type="range" id="off" min="-150" max="150" step="1" value="0">
+  <p class="hint">Only needed if hits feel late or early. Wireless headphones often need 100 ms or more.</p>
+  <div class="row" style="justify-content:flex-start"><button id="tap">Tap test</button></div>
+  <p class="hint" id="tapMsg">Tap J along with 8 clicks and the offset sets itself.</p>
+  <label for="spd">Note speed <output id="spdV">5</output></label>
+  <input type="range" id="spd" min="1" max="9" step="1" value="5">
+  <label style="display:flex;gap:10px;align-items:center;min-height:44px"><input type="checkbox" id="auto" style="width:22px;height:22px;accent-color:var(--acc)"> Turn to the next part after a capture</label>
+  <label for="win">Timing window <output id="winV"></output></label>
+  <select id="win" style="width:100%;min-height:44px;font:16px Figtree,sans-serif;border-radius:10px;background:#13283a;color:var(--ink);border:1px solid rgba(255,255,255,.2);padding:0 10px">
+    <option value="120">Relaxed (±120 ms)</option><option value="100">Normal (±100 ms)</option><option value="60">Tight (±60 ms)</option>
+  </select>
+  <label for="vol">Volume <output id="volV">80%</output></label>
+  <input type="range" id="vol" min="0" max="1" step="0.05" value="0.8">
+  <div class="row" style="margin-top:20px"><button class="go" id="closeSet">Done</button></div>
+</div></div>
+
+<script>
+{
+const $ = s => document.querySelector(s);
+const cv = $('#c'), g = cv.getContext('2d');
+
+// ---------------- Song ----------------
+// 120 BPM, 4/4. A phrase is 2 bars (4 s). A section is 8 phrases (32 s). The song is 4 sections.
+const BEAT = 500, E8 = 250, BAR = 2000, PHR = 4000, SPH = 8, NSEC = 4, SECMS = PHR * SPH, SONG = SECMS * NSEC;
+let W = 100; const HOLD = 80; // hit window (ms either side, from Settings) and judging delay for deadlines // hit window (ms either side) and judging delay for deadlines
+const PARTS = [
+  { name: 'Drums', col: '#ff6f61' },
+  { name: 'Bass', col: '#3fd6c6' },
+  { name: 'Keys', col: '#ffcd5a' },
+  { name: 'Lead', col: '#c4a3ff' },
+];
+const RGB = PARTS.map(p => [1, 3, 5].map(k => parseInt(p.col.slice(k, k + 2), 16)));
+const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+
+// Chords: bass root (MIDI), keys tones, lead tones for lanes 1-3.
+const CH = {
+  Dm9: { r: 38, k: [62, 65, 69, 72, 76], l: [74, 77, 81] },
+  Bb: { r: 34, k: [58, 62, 65, 69], l: [74, 77, 81] },
+  F: { r: 41, k: [60, 64, 65, 69], l: [72, 76, 81] },
+  C: { r: 36, k: [60, 64, 67, 69], l: [72, 76, 79] },
+  Gm: { r: 43, k: [58, 62, 65, 67], l: [74, 77, 82] },
+  Dm7: { r: 38, k: [60, 62, 65, 69], l: [74, 77, 81] },
+  Asus: { r: 33, k: [62, 64, 67, 69], l: [74, 76, 81] },
+  A7: { r: 33, k: [61, 64, 67, 69], l: [73, 76, 79] },
+};
+const P1 = ['Dm9', 'Bb', 'F', 'C', 'Dm9', 'Bb', 'Gm', 'A7'];
+const P2 = ['Gm', 'Gm', 'Dm7', 'Dm7', 'Bb', 'C', 'Asus', 'A7'];
+const P4 = ['Bb', 'C', 'Dm9', 'F', 'Bb', 'C', 'Asus', 'A7'];
+// Patterns: [eighth within the 2-bar phrase (0-15), lane]. Straight grid, no swing: most notes sit on the beat,
+// off-beat eighths come in steady, repeating places. Every phrase leaves its last eighth free to turn.
+const DR = {
+  A: [[0, 1], [1, 3], [2, 2], [4, 1], [5, 3], [6, 2], [8, 1], [9, 3], [10, 2], [12, 1], [14, 2]],
+  B: [[0, 1], [2, 3], [4, 2], [6, 3], [8, 1], [9, 1], [10, 3], [12, 2], [14, 3]],
+  C: [[0, 1], [1, 3], [2, 2], [3, 3], [4, 1], [5, 3], [6, 2], [8, 1], [9, 3], [10, 2], [11, 3], [12, 1], [14, 2]],
+  F: [[0, 1], [2, 2], [4, 1], [6, 2], [8, 1], [10, 2], [11, 2], [12, 2], [13, 2], [14, 1]],
+  E: [[0, 1], [2, 2], [4, 1], [6, 2], [8, 1], [10, 2], [12, 1], [14, 2]],
+  EF: [[0, 1], [2, 2], [4, 1], [6, 2], [8, 1], [10, 2], [12, 2], [14, 1]],
+};
+const BA = {
+  E: [[0, 1], [4, 2], [6, 3], [8, 1], [12, 2], [14, 3]],
+  A: [[0, 1], [2, 1], [4, 2], [6, 3], [8, 1], [10, 1], [12, 2], [14, 3]],
+  B: [[0, 1], [2, 3], [4, 1], [6, 2], [8, 1], [10, 3], [12, 1], [14, 2]],
+  C: [[0, 1], [1, 1], [2, 3], [4, 1], [5, 1], [6, 2], [8, 1], [9, 1], [10, 3], [12, 2], [14, 1]],
+};
+const KE = {
+  E: [[0, 1], [4, 2], [8, 1], [12, 3]],
+  A: [[0, 1], [2, 2], [4, 1], [6, 3], [8, 1], [10, 2], [12, 1], [14, 2]],
+  B: [[0, 1], [4, 2], [6, 3], [8, 1], [12, 2], [14, 3]],
+  C: [[0, 1], [2, 2], [3, 2], [4, 3], [6, 2], [8, 1], [10, 2], [11, 2], [12, 3], [14, 2]],
+};
+const LE = {
+  E1: [[0, 3], [4, 2], [6, 1], [8, 3], [12, 2]],
+  E2: [[0, 1], [4, 2], [8, 3], [10, 2], [12, 1]],
+  A1: [[0, 3], [2, 2], [4, 1], [6, 2], [8, 3], [10, 2], [12, 1]],
+  A2: [[0, 1], [2, 2], [4, 3], [6, 2], [8, 1], [9, 2], [10, 3], [12, 2]],
+  B1: [[0, 2], [4, 3], [6, 2], [8, 1], [10, 2], [12, 3]],
+  C1: [[0, 3], [1, 2], [2, 3], [4, 2], [6, 1], [8, 1], [9, 2], [10, 3], [12, 3], [14, 2]],
+};
+const SECTIONS = [
+  { name: 'Inhale', prog: P1, d: 'E', f: 'EF', b: 'E', k: 'E', l: ['E1', 'E2'] },
+  { name: 'Hold', prog: P2, d: 'B', b: 'B', k: 'B', l: ['B1', 'A1'] },
+  { name: 'Exhale', prog: P1, d: 'A', b: 'A', k: 'A', l: ['A1', 'A2'] },
+  { name: 'Breathe', prog: P4, d: 'C', b: 'C', k: 'C', l: ['C1', 'A2'] },
+];
+
+// Judged notes per part, plus auto events (judged notes and extra ornaments) that a captured part plays.
+const NOTES = PARTS.map(() => []), AUTO = PARTS.map(() => []), CNT = PARTS.map(() => new Array(NSEC * SPH).fill(0));
+{
+  let id = 0;
+  SECTIONS.forEach((sec, s) => {
+    for (let j = 0; j < SPH; j++) {
+      const ph = s * SPH + j, base = ph * PHR;
+      const chordAt = e => sec.prog[(2 * j + Math.floor(e / 8)) % 8];
+      const add = (i, pat, fill, extra) => pat.forEach(([e, lane, v], idx) => {
+        const gap = ((pat[idx + 1] || [16])[0]) - e;
+        const n = { id: id++, part: i, t: base + e * E8, lane, ph, v: v || 1, ...fill(e, lane, gap) };
+        AUTO[i].push(n);
+        if (!extra) { NOTES[i].push(n); CNT[i][ph]++; }
+      });
+      const dpat = j === SPH - 1 ? DR[sec.f || 'F'] : DR[sec.d];
+      add(0, dpat, () => ({}));
+      const hats = new Set(dpat.filter(x => x[1] === 3).map(x => x[0]));
+      const ex = [];
+      for (let e = 0; e < 16; e++) if (!hats.has(e)) ex.push([e, e % 8 === 7 ? 4 : 3, e % 2 ? .22 : .32]);
+      if (sec.d === 'C') for (let e = 0; e < 16; e++) ex.push([e + .5, 3, .14]);
+      add(0, ex, () => ({}), true);
+      add(1, BA[sec.b], (e, lane, gap) => ({ pitch: CH[chordAt(e)].r + [0, 7, 12][lane - 1], dur: Math.min(gap, 2) * E8 * .8 / 1000 }));
+      add(1, [[7, 3, .45], [15, 1, .5]], (e, lane) => ({ pitch: CH[chordAt(e)].r + [0, 7, 12][lane - 1], dur: .1 }), true);
+      add(2, KE[sec.k], e => ({ chord: chordAt(e), dur: .26 }));
+      add(3, LE[sec.l[j % 2]], (e, lane, gap) => ({ pitch: CH[chordAt(e)].l[lane - 1], dur: Math.min(gap, 2) * E8 * .92 / 1000 }));
+    }
+  });
+  AUTO.forEach(a => a.sort((x, y) => x.t - y.t));
+}
+const lb = (arr, t) => { let lo = 0, hi = arr.length; while (lo < hi) { const m = (lo + hi) >> 1; if (arr[m].t < t) lo = m + 1; else hi = m; } return lo; };
+
+// ---------------- Timing engine ----------------
+// Same rules as the repo's engine: one hit per note, a ±W ms window (Settings), a wrong press or a missed note breaks the
+// selected part until the next phrase, a clean phrase captures the part at the phrase boundary,
+// a switch takes effect at once and notes already passing are not held against you, every section resets.
+function makeEngine() {
+  const S = { sel: 0, bk: 1, dl: [0, 0, 0, 0], streak: 0, best: 0, mult: 1, score: 0, hits: 0, miss: 0, caps: 0, done: false,
+    spent: new Set(), P: PARTS.map(() => ({ st: 'idle', from: 0, h: {}, lost: -1, lostT: -1e9 })), hit: new Set(), ev: [] };
+  const em = e => S.ev.push(e);
+  function nextPt() {
+    let best = { t: S.bk * PHR, o: -1, k: 'b' };
+    for (let i = 0; i < 4; i++) {
+      const n = NOTES[i][S.dl[i]];
+      if (n && n.t + W < best.t) best = { t: n.t + W, o: 3, k: 'd', i, n };
+    }
+    return best;
+  }
+  function until(T, o) {
+    while (!S.done) {
+      const p = nextPt();
+      if (p.t < T || (p.t === T && p.o < o)) { if (p.k === 'b') bound(p.t); else deadline(p); } else break;
+    }
+  }
+  function bound(B) {
+    const k = S.bk++, ended = k - 1;
+    if (k % SPH === 0) {
+      const full = S.P.every(p => p.st === 'captured');
+      S.P.forEach(p => { p.st = 'idle'; p.from = B; p.h = {}; p.lost = -1; });
+      em({ k: 'reset', t: B, full, sec: k / SPH });
+      if (k >= NSEC * SPH) { S.done = true; em({ k: 'done', t: B }); }
+      return;
+    }
+    S.P.forEach((p, i) => {
+      if (p.st === 'broken') { p.st = 'idle'; p.from = B; em({ k: 'recover', i, t: B }); }
+      else if (p.st === 'idle' && CNT[i][ended] > 0 && p.h[ended] === CNT[i][ended]) capture(i, B, ended);
+      for (const q in p.h) if (+q <= ended) delete p.h[q];
+    });
+  }
+  // A clean phrase captures the part as its last note lands; it plays itself from then until the section ends.
+  function capture(i, t, ph) {
+    const p = S.P[i]; p.st = 'captured'; S.caps++; S.mult = Math.min(4, S.mult + 1); S.score += 25 * CNT[i][ph] * S.mult;
+    em({ k: 'capture', i, t });
+    if (S.P.every(q => q.st === 'captured')) { S.score += 1000; S.fulls = (S.fulls || 0) + 1; em({ k: 'full', t }); }
+  }
+  function deadline({ i, n, t }) {
+    S.dl[i]++;
+    const p = S.P[i];
+    if (i === S.sel && p.st === 'idle' && !S.hit.has(n.id) && !S.spent.has(n.id) && n.t - W >= p.from) { S.miss++; brk(i, t, 'miss'); }
+  }
+  function brk(i, t, why, near) {
+    // A mistake costs the phrase (and the streak), never the part: the next note is live straight away.
+    const p = S.P[i]; p.lost = Math.floor(t / PHR); p.lostT = t; p.h = {}; S.streak = 0; S.mult = 1;
+    em({ k: 'break', i, t, why, near });
+  }
+  return { S,
+    advance(T) { until(T, -9); },
+    press(t, lane) {
+      until(t, 2);
+      if (S.done) return { r: 'none' };
+      const i = S.sel, p = S.P[i];
+      if (p.st !== 'idle') return { r: p.st };
+      const arr = NOTES[i];
+      for (let j = lb(arr, t - W); j < arr.length && arr[j].t <= t + W; j++) {
+        const n = arr[j];
+        if (n.lane === lane && !S.hit.has(n.id)) {
+          S.hit.add(n.id); if (n.ph !== p.lost) p.h[n.ph] = (p.h[n.ph] || 0) + 1;
+          S.streak++; S.best = Math.max(S.best, S.streak); S.hits++;
+          const err = t - n.t; S.score += (Math.abs(err) <= 25 ? 10 : 6) * S.mult;
+          em({ k: 'hit', i, n, err, t });
+          if (n.ph !== p.lost && p.h[n.ph] === CNT[i][n.ph]) capture(i, t, n.ph);
+          return { r: 'hit', n, err };
+        }
+      }
+      let near = null;
+      for (let j = lb(arr, t - 200); j < arr.length && arr[j].t <= t + 200; j++) {
+        const n = arr[j]; if (S.hit.has(n.id)) continue;
+        if (!near || Math.abs(n.t - t) < Math.abs(near.t - t)) near = n;
+      }
+      if (near && near.lane === lane) S.spent.add(near.id); // one mistake per note, not two
+      brk(i, t, 'extra', near && { d: Math.round(t - near.t), lane: near.lane });
+      return { r: 'extra' };
+    },
+    turn(t, d) { until(t, 0); S.sel = (S.sel + d + 4) % 4; const p = S.P[S.sel]; p.from = Math.max(p.from, t); },
+    // Will part i be playing itself at song time t? Looks past the next phrase boundary.
+    capAt(i, t) {
+      const B = S.bk * PHR, p = S.P[i], k = S.bk;
+      if (t < B) return p.st === 'captured';
+      if (k % SPH === 0) return false;
+      if (p.st === 'captured') return true;
+      return p.st === 'idle' && CNT[i][k - 1] > 0 && p.h[k - 1] === CNT[i][k - 1];
+    },
+    drain() { return S.ev.splice(0); },
+  };
+}
+
+// ---------------- Settings ----------------
+const SET = { off: 0, spd: 5, vol: .8, auto: true, win: 100 };
+try { Object.assign(SET, JSON.parse(localStorage.getItem('mib.settings') || '{}')); } catch (e) {}
+W = [60, 100, 120].includes(SET.win) ? SET.win : 100;
+const saveSet = () => { try { localStorage.setItem('mib.settings', JSON.stringify(SET)); } catch (e) {} };
+const look = () => 2700 - SET.spd * 180;
+
+// ---------------- Audio ----------------
+let ctx, master, rev, dly, fx, bk, padDuck, noiseBuf, busP = [];
+const mtof = m => 440 * 2 ** ((m - 69) / 12);
+function initAudio() {
+  if (ctx) return;
+  ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
+  const comp = ctx.createDynamicsCompressor();
+  comp.threshold.value = -18; comp.ratio.value = 3; comp.attack.value = .005; comp.release.value = .2; comp.knee.value = 10;
+  const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -2; lim.ratio.value = 20; lim.attack.value = .001; lim.release.value = .08; lim.knee.value = 0;
+  master = ctx.createGain(); master.gain.value = SET.vol * .62; master.connect(comp); comp.connect(lim); lim.connect(ctx.destination);
+  const len = ctx.sampleRate * 2.6, ir = ctx.createBuffer(2, len, ctx.sampleRate);
+  for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 3.2; }
+  rev = ctx.createConvolver(); rev.buffer = ir;
+  const revOut = ctx.createGain(); revOut.gain.value = .5; rev.connect(revOut); revOut.connect(master);
+  dly = ctx.createDelay(1); dly.delayTime.value = .375;
+  const fb = ctx.createGain(); fb.gain.value = .36;
+  const dlp = ctx.createBiquadFilter(); dlp.type = 'lowpass'; dlp.frequency.value = 2400;
+  dly.connect(dlp); dlp.connect(fb); fb.connect(dly);
+  const dOut = ctx.createGain(); dOut.gain.value = .45; dlp.connect(dOut); dOut.connect(master);
+  noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+  { const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+  const lv = [.72, .75, .88, .8], rs = [.07, .02, .3, .28], ds = [0, 0, .12, .3];
+  busP = PARTS.map((p, i) => {
+    const b = ctx.createGain(), l = ctx.createGain(); l.gain.value = lv[i];
+    b.connect(l); l.connect(master);
+    const r = ctx.createGain(); r.gain.value = rs[i]; l.connect(r); r.connect(rev);
+    if (ds[i]) { const d = ctx.createGain(); d.gain.value = ds[i]; l.connect(d); d.connect(dly); }
+    return b;
+  });
+  padDuck = ctx.createGain();
+  const padBus = ctx.createGain(); padBus.gain.value = 1.5;
+  padDuck.connect(padBus); padBus.connect(master);
+  const pr = ctx.createGain(); pr.gain.value = .5; padBus.connect(pr); pr.connect(rev);
+  bk = ctx.createGain(); bk.gain.value = 1; bk.connect(master);
+  const br = ctx.createGain(); br.gain.value = .25; bk.connect(br); br.connect(rev);
+  fx = ctx.createGain(); fx.gain.value = .9; fx.connect(master);
+  const fr = ctx.createGain(); fr.gain.value = .4; fx.connect(fr); fr.connect(rev);
+}
+const osc = (type, f) => { const o = ctx.createOscillator(); o.type = type; o.frequency.value = f; return o; };
+const gn = v => { const x = ctx.createGain(); x.gain.value = v; return x; };
+const V = out => { const x = ctx.createGain(); x.connect(out); return x; };
+function noise(at, dur, out) { const s = ctx.createBufferSource(); s.buffer = noiseBuf; s.loop = true; s.connect(out); s.start(at, Math.random() * 1.5); s.stop(at + dur + .05); return s; }
+function decay(node, at, peak, len, attack = .002) { node.gain.setValueAtTime(0, at); node.gain.linearRampToValueAtTime(peak, at + attack); node.gain.exponentialRampToValueAtTime(.0008, at + len); }
+function filt(type, f, q) { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; if (q != null) b.Q.value = q; return b; }
+
+function drum(lane, at, v, out) {
+  const o = V(out);
+  if (lane === 1) {
+    const s = osc('sine', 160); s.frequency.setValueAtTime(165, at); s.frequency.exponentialRampToValueAtTime(46, at + .12);
+    const a = gn(0); decay(a, at, .95 * v, .45, .003); s.connect(a); a.connect(o); s.start(at); s.stop(at + .5);
+    const h = filt('highpass', 2600), c = gn(0); decay(c, at, .3 * v, .018, .001); noise(at, .03, h); h.connect(c); c.connect(o);
+  } else if (lane === 2) {
+    const b = filt('bandpass', 1900, .7), a = gn(0); decay(a, at, .85 * v, .2); noise(at, .24, b); b.connect(a); a.connect(o);
+    const h = filt('highpass', 5200), c = gn(0); decay(c, at, .35 * v, .09); noise(at, .1, h); h.connect(c); c.connect(o);
+    const t = osc('triangle', 210); t.frequency.setValueAtTime(215, at); t.frequency.exponentialRampToValueAtTime(150, at + .08);
+    const ta = gn(0); decay(ta, at, .5 * v, .12); t.connect(ta); ta.connect(o); t.start(at); t.stop(at + .15);
+  } else {
+    const len = lane === 4 ? .3 : .05, h = filt('highpass', 7800), a = gn(0);
+    decay(a, at, .36 * v, len, .001); noise(at, len, h); h.connect(a); a.connect(o);
+  }
+  return o;
+}
+function bass(p, at, dur, v, out) {
+  const o = V(out), f = mtof(p);
+  const lp = filt('lowpass', 300, 6);
+  lp.frequency.setValueAtTime(320, at); lp.frequency.linearRampToValueAtTime(300 + 1900 * v, at + .006); lp.frequency.exponentialRampToValueAtTime(240, at + .24);
+  const a = gn(0); a.gain.setValueAtTime(0, at); a.gain.linearRampToValueAtTime(.55 * v, at + .005); a.gain.linearRampToValueAtTime(.42 * v, at + dur); a.gain.exponentialRampToValueAtTime(.0008, at + dur + .12);
+  const s1 = osc('sawtooth', f), s2 = osc('square', f), sub = osc('sine', f); s2.detune.value = 8;
+  const g2 = gn(.4), gs = gn(.75);
+  s1.connect(lp); s2.connect(g2); g2.connect(lp); lp.connect(a); sub.connect(gs); gs.connect(a); a.connect(o);
+  [s1, s2, sub].forEach(x => { x.start(at); x.stop(at + dur + .2); });
+  return o;
+}
+// Keys: a bright poly-synth chord stab. Detuned saws and a square through a resonant filter that snaps
+// open and closes fast, so it cuts like the lead but reads as chords with a short, punchy tail.
+function keys(ch, lane, at, dur, v, out) {
+  const o = V(out), c = CH[ch];
+  const ps = lane === 1 ? c.k.slice(0, 3) : lane === 2 ? c.k.slice(1, 4) : c.k.slice(0, 3).map(x => x + 12);
+  const lp = filt('lowpass', 900, 7);
+  lp.frequency.setValueAtTime(700, at); lp.frequency.linearRampToValueAtTime(5200 * v + 800, at + .006); lp.frequency.exponentialRampToValueAtTime(1100, at + .2);
+  const hp = filt('highpass', 220, .7);
+  const a = gn(0); a.gain.setValueAtTime(0, at); a.gain.linearRampToValueAtTime(.2 * v, at + .004); a.gain.exponentialRampToValueAtTime(.09 * v, at + dur); a.gain.exponentialRampToValueAtTime(.0005, at + dur + .18);
+  const end = at + dur + .22;
+  ps.forEach(p => {
+    const f = mtof(p);
+    [-12, 0, 12].forEach(d => { const s = osc('sawtooth', f); s.detune.value = d; const sg = gn(.33); s.connect(sg); sg.connect(lp); s.start(at); s.stop(end); });
+    const q = osc('square', f * 2), qg = gn(.12); q.connect(qg); qg.connect(lp); q.start(at); q.stop(end);
+  });
+  lp.connect(hp); hp.connect(a); a.connect(o);
+  return o;
+}
+function lead(p, at, dur, v, out) {
+  const o = V(out), f = mtof(p);
+  const lp = filt('lowpass', 1200, 2.5);
+  lp.frequency.setValueAtTime(1200, at); lp.frequency.linearRampToValueAtTime(900 + 3800 * v, at + .015); lp.frequency.exponentialRampToValueAtTime(1700, at + .3);
+  const a = gn(0); a.gain.setValueAtTime(0, at); a.gain.linearRampToValueAtTime(.2 * v, at + .008); a.gain.setTargetAtTime(.14 * v, at + .02, .08); a.gain.setTargetAtTime(0, at + dur, .05);
+  const lfo = osc('sine', 5.4), lg = gn(0); lg.gain.setValueAtTime(0, at); lg.gain.linearRampToValueAtTime(f * .007, at + .35); lfo.connect(lg);
+  const end = at + dur + .45;
+  [-7, 7].forEach(d => { const s = osc('sawtooth', f); s.detune.value = d; lg.connect(s.frequency); s.connect(lp); s.start(at); s.stop(end); });
+  const sq = osc('square', f / 2), sg = gn(.3); sq.connect(sg); sg.connect(lp); sq.start(at); sq.stop(end);
+  lfo.start(at); lfo.stop(end); lp.connect(a); a.connect(o);
+  return o;
+}
+function voice(i, n, at, v) {
+  const out = busP[i];
+  if (i === 0) return drum(n.lane, at, v, out);
+  if (i === 1) return bass(n.pitch, at, n.dur, v, out);
+  if (i === 2) return keys(n.chord, n.lane, at, n.dur, v, out);
+  return lead(n.pitch, at, n.dur, v, out);
+}
+function pad(ch, at, dur) {
+  const lp = filt('lowpass', 950, .4), a = gn(0);
+  a.gain.setValueAtTime(0, at); a.gain.linearRampToValueAtTime(.05, at + .3); a.gain.setTargetAtTime(0, at + dur, .22);
+  CH[ch].k.slice(0, 4).forEach(p => [-9, 9].forEach(d => { const s = osc('sawtooth', mtof(p)); s.detune.value = d; s.connect(lp); s.start(at); s.stop(at + dur + 1.3); }));
+  const sub = osc('sine', mtof(CH[ch].r + 12)), sg = gn(.5); sub.connect(sg); sg.connect(a); sub.start(at); sub.stop(at + dur + 1.3);
+  lp.connect(a); a.connect(padDuck);
+}
+function heartbeat(at, v) {
+  const s = osc('sine', 70), a = gn(0); s.frequency.setValueAtTime(78, at); s.frequency.exponentialRampToValueAtTime(42, at + .2);
+  decay(a, at, .32 * v, .32, .006); const lp = filt('lowpass', 180); s.connect(lp); lp.connect(a); a.connect(bk); s.start(at); s.stop(at + .35);
+}
+function duck(at) { padDuck.gain.setValueAtTime(.4, at); padDuck.gain.linearRampToValueAtTime(1, at + .34); }
+function shaker(at, v) { const b = filt('bandpass', 8200, 1.3), a = gn(0); decay(a, at, .1 * v, .045, .004); noise(at, .05, b); b.connect(a); a.connect(bk); }
+function breath(at, dur) {
+  const b = filt('bandpass', 350, .9), a = gn(0);
+  b.frequency.setValueAtTime(320, at); b.frequency.exponentialRampToValueAtTime(1500, at + dur * .45); b.frequency.exponentialRampToValueAtTime(320, at + dur);
+  a.gain.setValueAtTime(0, at); a.gain.linearRampToValueAtTime(.05, at + dur * .45); a.gain.linearRampToValueAtTime(0, at + dur);
+  noise(at, dur, b); b.connect(a); a.connect(bk);
+}
+function riser(at, dur) {
+  const h = filt('bandpass', 400, 1.2), a = gn(0);
+  h.frequency.setValueAtTime(400, at); h.frequency.exponentialRampToValueAtTime(7000, at + dur);
+  a.gain.setValueAtTime(0, at); a.gain.linearRampToValueAtTime(.09, at + dur); a.gain.linearRampToValueAtTime(0, at + dur + .05);
+  noise(at, dur, h); h.connect(a); a.connect(fx);
+}
+function click(at, hi) { const s = osc('sine', hi ? 1760 : 1175), a = gn(0); decay(a, at, .22, .07); s.connect(a); a.connect(fx); s.start(at); s.stop(at + .1); }
+function crash(at) {
+  const h = filt('highpass', 4200), a = gn(0); decay(a, at, .22, 2.2, .003); noise(at, 2.2, h); h.connect(a); a.connect(fx);
+  [62, 69, 74, 81, 86].forEach((p, k) => { const s = osc('triangle', mtof(p)), g2 = gn(0); decay(g2, at + k * .03, .05, 1.4, .01); s.connect(g2); g2.connect(fx); s.start(at + k * .03); s.stop(at + 1.5); });
+}
+function captureFx(at, i) {
+  [81, 86, 89, 93, 98].forEach((p, k) => { const s = osc('triangle', mtof(p)), a = gn(0); decay(a, at + k * .045, .07, .5, .004); s.connect(a); a.connect(fx); s.start(at + k * .045); s.stop(at + k * .045 + .55); });
+  const h = filt('highpass', 3000), a = gn(0); a.gain.setValueAtTime(0, at); a.gain.linearRampToValueAtTime(.05, at + .05); a.gain.exponentialRampToValueAtTime(.0008, at + .6); noise(at, .6, h); h.connect(a); a.connect(fx);
+}
+function breakFx(at) {
+  const s = osc('sawtooth', 150), lp = filt('lowpass', 700), a = gn(0);
+  s.frequency.setValueAtTime(150, at); s.frequency.exponentialRampToValueAtTime(70, at + .18); decay(a, at, .1, .2, .005);
+  s.connect(lp); lp.connect(a); a.connect(fx); s.start(at); s.stop(at + .4);
+}
+function deadFx(at) { const s = osc('sine', 120), a = gn(0); decay(a, at, .12, .06); s.connect(a); a.connect(fx); s.start(at); s.stop(at + .08); }
+function turnFx(at) {
+  const b = filt('bandpass', 700, 1.4), a = gn(0);
+  b.frequency.setValueAtTime(700, at); b.frequency.exponentialRampToValueAtTime(2600, at + .13);
+  a.gain.setValueAtTime(0, at); a.gain.linearRampToValueAtTime(.07, at + .03); a.gain.exponentialRampToValueAtTime(.0008, at + .16);
+  noise(at, .17, b); b.connect(a); a.connect(fx);
+}
+function finale(at) {
+  pad('Dm9', at, 3.5); drum(1, at, 1, fx); bass(38, at, 2.6, 1, fx); keys('Dm9', 3, at, 1.6, .9, fx); lead(74, at, 2.8, .9, fx);
+  const h = filt('highpass', 5000), a = gn(0); decay(a, at, .18, 2.4, .002); noise(at, 2.4, h); h.connect(a); a.connect(fx);
+}
+
+// ---------------- Clock ----------------
+// Song time is read from the audio clock as it reaches your ears, so visuals, input and music share one timeline.
+let t0 = 0, offEst = null;
+function heard(perf) {
+  const ts = ctx.getOutputTimestamp ? ctx.getOutputTimestamp() : null;
+  const est = ts && ts.contextTime > 0 && ts.performanceTime > 0
+    ? ts.contextTime - ts.performanceTime / 1000
+    : ctx.currentTime - (ctx.outputLatency || ctx.baseLatency || 0) - performance.now() / 1000;
+  offEst = offEst == null || Math.abs(est - offEst) > .1 ? est : offEst + (est - offEst) * .08;
+  return Math.min(ctx.currentTime, perf / 1000 + offEst);
+}
+const songAt = perf => (heard(perf) - t0) * 1000;
+
+// ---------------- Game state ----------------
+let state = 'title', eng = null, schedT = 0, ap = [0, 0, 0, 0], SCH = [], lastMs = -1e9, pausedMs = 0, endAt = 0;
+let yaw = 0, yawT = 0, demoSel = 0;
+let shake = 0, redFlash = 0, alive = 0;
+const capFlash = [0, 0, 0, 0], padL = PARTS.map(() => [0, 0, 0, 0]), lastCap = [-1e9, -1e9, -1e9, -1e9];
+const parts = [], texts = [], rings = [], errs = [], hitErrs = [];
+let offTip = 0, autoAt = -1e9;
+let banner = null, tutorial = 0;
+
+function startSong() {
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  initAudio();
+  ctx.resume();
+  stopScheduled();
+  busP.forEach(b => { b.gain.cancelScheduledValues(0); b.gain.setValueAtTime(1, ctx.currentTime); });
+  eng = makeEngine();
+  offEst = null;
+  t0 = ctx.currentTime + .12 + BAR / 1000;
+  schedT = -BAR - 1; ap = [0, 0, 0, 0]; lastMs = -1e9;
+  yawT = Math.round(yaw / (Math.PI / 2)) * Math.PI / 2; yaw = yawT;
+  const k = Math.round(yawT / (Math.PI / 2)); eng.S.sel = ((k % 4) + 4) % 4;
+  texts.length = 0; parts.length = 0; rings.length = 0; errs.length = 0; hitErrs.length = 0; offTip = 0;
+  banner = { s: SECTIONS[0].name, sub: 'Section 1 of 4', t: performance.now() };
+  tutorial = 1;
+  state = 'play';
+  show(null);
+  $('#hud').hidden = false;
+}
+function stopScheduled() {
+  if (!ctx) return;
+  SCH.forEach(s => { if (s.at > ctx.currentTime) try { s.g.disconnect(); } catch (e) {} });
+  SCH = [];
+}
+function pauseGame() {
+  if (state !== 'play') return;
+  pausedMs = songAt(performance.now());
+  state = 'pause'; ctx.suspend(); show('#pause'); $('#resume').focus();
+}
+function resumeGame() {
+  if (state !== 'pause') return;
+  show(null); ctx.resume().then(() => { offEst = null; state = 'play'; });
+}
+function toTitle() { if (ctx) { stopScheduled(); ctx.resume(); } state = 'title'; $('#hud').hidden = true; show('#title'); $('#play').focus(); }
+function show(id) { document.querySelectorAll('.ov').forEach(o => o.classList.toggle('on', '#' + o.id === id)); }
+
+function schedule() {
+  if (state !== 'play' || !ctx) return;
+  const now = ctx.currentTime, nowMs = (now - t0) * 1000;
+  const a = Math.max(schedT, nowMs), b = nowMs + 200;
+  if (b <= a) return;
+  for (let n = Math.ceil(a / 125); n * 125 < b; n++) {
+    const t = n * 125, at = t0 + t / 1000;
+    if (at < now) continue;
+    if (t < 0) { if (t >= -BAR && t % BEAT === 0) click(at, t === -BAR); continue; }
+    if (t === SONG) { finale(at); continue; }
+    if (t > SONG) continue;
+    const sec = SECTIONS[Math.floor(t / SECMS)], ch = sec.prog[Math.floor(t / BAR) % 8];
+    if (t % BAR === 0) pad(ch, at, BAR / 1000);
+    if (t % BEAT === 0) duck(at);
+    if (t % BAR === 0 || t % BAR === 1250) heartbeat(at, t % BAR === 0 ? 1 : .6);
+    shaker(at, t % BEAT === 0 ? 1 : t % E8 === 0 ? .55 : .3);
+    if (t % (PHR * 2) === 0) breath(at, PHR * 2 / 1000 * .95);
+    if ((t + 1000) % SECMS === 0) riser(at, 1);
+  }
+  for (let i = 0; i < 4; i++) {
+    const arr = AUTO[i];
+    while (ap[i] < arr.length && arr[ap[i]].t < b) {
+      const n = arr[ap[i]++];
+      if (n.t < a) continue;
+      const at = t0 + n.t / 1000;
+      if (eng.capAt(i, n.t)) SCH.push({ i, at, g: voice(i, n, at, n.v * .9) });
+    }
+  }
+  schedT = b;
+  if (SCH.length > 300) SCH = SCH.filter(s => s.at > now - 1);
+}
+
+function handle(evs) {
+  const now = ctx.currentTime;
+  for (const e of evs) {
+    if (e.k === 'hit') {
+      const sp = padScr(e.i, e.n.lane);
+      padL[e.i][e.n.lane] = 1;
+      burst(sp[0], sp[1], RGB[e.i], 16, 1);
+      const good = Math.abs(e.err) <= 25;
+      errs.push({ e: e.err, t: performance.now() }); if (errs.length > 24) errs.shift();
+      hitErrs.push(e.err); if (hitErrs.length > 20) hitErrs.shift();
+      if (!offTip && hitErrs.length === 20) { const m = hitErrs.reduce((a, b) => a + b, 0) / 20; if (Math.abs(m) > 22) { offTip = 1; texts.push({ s: `Your hits land about ${Math.round(Math.abs(m))} ms ${m > 0 ? 'late' : 'early'}. Settings › Tap test can fix that`, x: cx, y: Ht * .8, c: '#fff', t: performance.now(), z: 16, life: 4000 }); } }
+      texts.push({ s: good ? 'Perfect' : e.err < 0 ? 'Early' : 'Late', x: sp[0], y: sp[1] - 40, c: good ? '#fff' : rgba(RGB[e.i], 1), t: performance.now(), z: good ? 18 : 15, life: 450 });
+    } else if (e.k === 'break') {
+      const b = busP[e.i].gain;
+      b.cancelScheduledValues(now); b.setValueAtTime(b.value, now); b.linearRampToValueAtTime(.4, now + .03); b.linearRampToValueAtTime(1, now + .25);
+      breakFx(now); shake = .6; redFlash = .6;
+      const nr = e.near;
+      const why = e.why === 'miss' ? 'Missed' : !nr ? 'No note there' : Math.abs(nr.d) <= W ? 'Wrong key' : nr.d < 0 ? `Early by ${-nr.d} ms` : `Late by ${nr.d} ms`;
+      if (nr && Math.abs(nr.d) > W) errs.push({ e: nr.d, t: performance.now() });
+      for (let k = texts.length - 1; k >= 0; k--) if (texts[k].brk) texts.splice(k, 1);
+      texts.push({ brk: 1, s: why + ' · keep going', x: cx, y: Ht * .74, c: '#ff9b8f', t: performance.now(), z: 20, life: 700 });
+    } else if (e.k === 'capture') {
+      captureFx(Math.max(now, t0 + e.t / 1000), e.i);
+      capFlash[e.i] = 1; lastCap[e.i] = e.t;
+      rings.push({ i: e.i, t: performance.now() });
+      texts.push({ s: PARTS[e.i].name + ' is alive', x: cx, y: Ht * .3, c: PARTS[e.i].col, t: performance.now(), z: 34, life: 1600, big: 1 });
+      if (tutorial === 1) tutorial = 2;
+      if (SET.auto && e.i === eng.S.sel && !eng.S.done) autoTurn(e.t);
+    } else if (e.k === 'full') {
+      texts.push({ s: 'The whole band is breathing  +1000', x: cx, y: Ht * .38, c: '#fff', t: performance.now(), z: 30, life: 2600, big: 1 });
+      [0, 1, 2, 3].forEach(i => { capFlash[i] = .8; rings.push({ i, t: performance.now() + i * 120 }); });
+      crash(Math.max(now, t0 + e.t / 1000));
+    } else if (e.k === 'reset') {
+      if (e.sec < NSEC) banner = { s: SECTIONS[e.sec].name, sub: `Section ${e.sec + 1} of 4`, t: performance.now() };
+    } else if (e.k === 'done') {
+      endAt = performance.now() + 3200;
+    }
+  }
+}
+
+// ---------------- Input ----------------
+function lane(l, perf) {
+  if (state !== 'play') return;
+  const ms = songAt(perf) - SET.off;
+  padL[eng.S.sel][l] = Math.max(padL[eng.S.sel][l], .55);
+  if (ms < -150 || ms > SONG + 100) return;
+  const i = eng.S.sel, r = eng.press(ms, l);
+  if (r.r === 'hit') voice(i, r.n, Math.max(ctx.currentTime, t0 + r.n.t / 1000), 1);
+  else if (r.r === 'captured' && performance.now() - aliveTip > 900) {
+    aliveTip = performance.now();
+    texts.push({ s: 'This part plays itself now. Turn to another', x: cx, y: Ht * .74, c: '#fff', t: aliveTip, z: 17, life: 1100 });
+  }
+  handle(eng.drain());
+}
+function doTurn(d, ms) {
+  eng.turn(ms, d);
+  yawT += d * Math.PI / 2;
+  turnFx(ctx.currentTime);
+  if (tutorial === 2) tutorial = 3;
+}
+function turn(d, perf) {
+  if (state !== 'play') return;
+  if (perf - autoAt < 400) return;
+  doTurn(d, songAt(perf) - SET.off);
+}
+// After a capture, swing to the nearest part that is not alive yet (right first, then left, then behind).
+function autoTurn(t) {
+  const S = eng.S, d = [1, 3, 2].find(d => S.P[(S.sel + d) % 4].st !== 'captured');
+  if (!d) return;
+  autoAt = performance.now();
+  if (d === 3) doTurn(-1, t); else { doTurn(1, t); if (d === 2) doTurn(1, t); }
+}
+let tap = null, aliveTip = 0;
+addEventListener('keydown', e => {
+  if (e.repeat) return;
+  const c = e.code;
+  if (tap && ['KeyJ', 'KeyK', 'KeyL', 'Space'].includes(c)) { tap.hits.push(heard(e.timeStamp)); e.preventDefault(); return; }
+  if (state === 'play') {
+    if (c === 'KeyJ') lane(1, e.timeStamp);
+    else if (c === 'KeyK') lane(2, e.timeStamp);
+    else if (c === 'KeyL') lane(3, e.timeStamp);
+    else if (c === 'ArrowLeft' || c === 'KeyA') turn(-1, e.timeStamp);
+    else if (c === 'ArrowRight' || c === 'KeyD') turn(1, e.timeStamp);
+    else if (c === 'Space') startSong();
+    else if (c === 'Escape' || c === 'KeyP') pauseGame();
+    else return;
+    e.preventDefault();
+  } else if (c === 'Escape') {
+    if ($('#settings').classList.contains('on')) closeSettings();
+    else if (state === 'pause') resumeGame();
+  }
+});
+addEventListener('blur', pauseGame);
+document.addEventListener('visibilitychange', () => { if (document.hidden) pauseGame(); });
+
+const padPrev = {};
+function pollPads() {
+  let pads = [];
+  try { pads = navigator.getGamepads ? navigator.getGamepads() || [] : []; } catch (e) { return; }
+  for (const gp of pads) {
+    if (!gp) continue;
+    const prev = padPrev[gp.index] || {};
+    const b = k => { const x = gp.buttons[k]; return !!x && (x.pressed || x.value > .5); };
+    const cur = {
+      l1: b(4) || b(2), l2: b(5) || b(3), l3: b(7) || b(1),
+      left: b(14) || gp.axes[0] < -.6, right: b(15) || gp.axes[0] > .6,
+      start: b(9), south: b(0),
+    };
+    const ts = gp.timestamp || performance.now();
+    const edge = k => cur[k] && !prev[k];
+    if (state === 'play') {
+      if (edge('l1')) lane(1, ts);
+      if (edge('l2')) lane(2, ts);
+      if (edge('l3')) lane(3, ts);
+      if (edge('left')) turn(-1, ts);
+      if (edge('right')) turn(1, ts);
+      if (edge('start')) pauseGame();
+    } else if (state === 'title' && !$('#settings').classList.contains('on')) {
+      if (Object.keys(cur).some(edge)) startSong();
+    } else if (state === 'pause') {
+      if (edge('start') || edge('south')) resumeGame();
+    } else if (state === 'results') {
+      if (edge('south') || edge('start')) startSong();
+    }
+    if (tap && (edge('l1') || edge('l2') || edge('l3'))) tap.hits.push(heard(ts));
+    padPrev[gp.index] = cur;
+  }
+}
+
+// ---------------- Menus ----------------
+$('#play').onclick = startSong;
+$('#again').onclick = startSong;
+$('#resume').onclick = resumeGame;
+$('#restart').onclick = startSong;
+$('#quit').onclick = toTitle;
+$('#toTitle').onclick = toTitle;
+let setFrom = null;
+const openSettings = from => { setFrom = from; show('#settings'); syncSet(); };
+function closeSettings() { tap = null; show(setFrom); }
+$('#setT').onclick = () => openSettings('#title');
+$('#setP').onclick = () => openSettings('#pause');
+$('#closeSet').onclick = closeSettings;
+function syncSet() {
+  $('#off').value = SET.off; $('#offV').textContent = SET.off + ' ms';
+  $('#spd').value = SET.spd; $('#spdV').textContent = SET.spd;
+  $('#auto').checked = SET.auto;
+  $('#win').value = SET.win; $('#winV').textContent = '±' + SET.win + ' ms';
+  $('#vol').value = SET.vol; $('#volV').textContent = Math.round(SET.vol * 100) + '%';
+}
+$('#off').oninput = e => { SET.off = +e.target.value; syncSet(); saveSet(); };
+$('#win').onchange = e => { SET.win = W = +e.target.value; syncSet(); saveSet(); };
+$('#auto').onchange = e => { SET.auto = e.target.checked; saveSet(); };
+$('#spd').oninput = e => { SET.spd = +e.target.value; syncSet(); saveSet(); };
+$('#vol').oninput = e => { SET.vol = +e.target.value; syncSet(); saveSet(); if (master) master.gain.value = SET.vol * .62; };
+$('#tap').onclick = () => {
+  initAudio(); ctx.resume();
+  const start = ctx.currentTime + .6, clicks = [];
+  for (let k = 0; k < 12; k++) { clicks.push(start + k * .5); click(start + k * .5, k % 4 === 0); }
+  tap = { hits: [] };
+  const me = tap;
+  $('#tapMsg').textContent = 'Listen to 4 clicks, then tap J on the next 8.';
+  setTimeout(() => {
+    if (tap !== me) return;
+    tap = null;
+    const errs = me.hits.map(h => { const c = clicks.slice(4).reduce((p, q) => Math.abs(q - h) < Math.abs(p - h) ? q : p); return (h - c) * 1000; }).filter(x => Math.abs(x) < 200).sort((x, y) => x - y);
+    if (errs.length < 5) { $('#tapMsg').textContent = 'Not enough taps landed. Try again.'; return; }
+    SET.off = Math.round(errs[errs.length >> 1]); saveSet(); syncSet();
+    $('#tapMsg').textContent = `Your taps land ${Math.abs(SET.off)} ms ${SET.off >= 0 ? 'late' : 'early'}. Offset set to ${SET.off} ms.`;
+  }, (12 * .5 + 1.2) * 1000);
+};
+syncSet();
+
+// ---------------- Rendering ----------------
+let Wd = 0, Ht = 0, dpr = 1, focal = 1, cx = 0, cy = 0, vign = null;
+const CD = 1.0, CAMH = 1.85, CP = .2, NEAR = .12, R0 = 3.4, LEN = 40, HW = 1.75, LW = 1.12;
+const cam = {};
+function resize() {
+  dpr = Math.min(2, devicePixelRatio || 1); Wd = innerWidth; Ht = innerHeight;
+  cv.width = Wd * dpr; cv.height = Ht * dpr;
+  focal = Math.min(Ht * 1.0, Wd * .85); cx = Wd / 2; cy = Ht * .5;
+  vign = document.createElement('canvas'); vign.width = Wd; vign.height = Ht;
+  const v = vign.getContext('2d'), gr = v.createRadialGradient(cx, Ht * .5, Math.min(Wd, Ht) * .35, cx, Ht * .5, Math.max(Wd, Ht) * .8);
+  gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(2,6,12,.65)'); v.fillStyle = gr; v.fillRect(0, 0, Wd, Ht);
+}
+addEventListener('resize', resize); resize();
+const GLOW = RGB.concat([[255, 255, 255]]).map(c => {
+  const s = document.createElement('canvas'); s.width = s.height = 64; const x = s.getContext('2d');
+  const gr = x.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, rgba(c, .9)); gr.addColorStop(.35, rgba(c, .35)); gr.addColorStop(1, rgba(c, 0));
+  x.fillStyle = gr; x.fillRect(0, 0, 64, 64); return s;
+});
+function setCam() {
+  const s = Math.sin(yaw), c = Math.cos(yaw);
+  Object.assign(cam, { fx: s, fz: c, rx: c, rz: -s, x: -s * CD, z: -c * CD, cp: Math.cos(CP), sp: Math.sin(CP) });
+}
+function tc(x, y, z) {
+  const dx = x - cam.x, dy = y - CAMH, dz = z - cam.z, xc = dx * cam.rx + dz * cam.rz, zh = dx * cam.fx + dz * cam.fz;
+  return [xc, zh * cam.sp + dy * cam.cp, zh * cam.cp - dy * cam.sp];
+}
+let shx = 0, shy = 0;
+const sc = p => [cx + p[0] / p[2] * focal + shx, cy - p[1] / p[2] * focal + shy];
+function wp(i, r, l, h) { const a = i * Math.PI / 2, s = Math.sin(a), c = Math.cos(a); return tc(s * r + c * l, h, c * r - s * l); }
+function clip(ps) {
+  const out = [];
+  for (let k = 0; k < ps.length; k++) {
+    const A = ps[k], B = ps[(k + 1) % ps.length], ai = A[2] > NEAR, bi = B[2] > NEAR;
+    if (ai) out.push(A);
+    if (ai !== bi) { const u = (NEAR - A[2]) / (B[2] - A[2]); out.push([A[0] + (B[0] - A[0]) * u, A[1] + (B[1] - A[1]) * u, NEAR]); }
+  }
+  return out;
+}
+function poly(ps) {
+  const q = clip(ps); if (q.length < 3) return false;
+  g.beginPath(); q.forEach((p, k) => { const s = sc(p); k ? g.lineTo(s[0], s[1]) : g.moveTo(s[0], s[1]); }); g.closePath(); return true;
+}
+function seg(A, B) {
+  if (A[2] < NEAR && B[2] < NEAR) return;
+  const cut = (P, Q) => { const u = (NEAR - P[2]) / (Q[2] - P[2]); return [P[0] + (Q[0] - P[0]) * u, P[1] + (Q[1] - P[1]) * u, NEAR]; };
+  if (A[2] < NEAR) A = cut(A, B); else if (B[2] < NEAR) B = cut(B, A);
+  const a = sc(A), b = sc(B); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]);
+}
+const padScr = (i, l) => sc(wp(i, R0, (l - 2) * LW, .05));
+const mix = (a, b, t) => a.map((v, k) => Math.round(v + (b[k] - v) * t));
+const hex = h => [1, 3, 5].map(k => parseInt(h.slice(k, k + 2), 16));
+function burst(x, y, c, n, sp) {
+  for (let k = 0; k < n; k++) {
+    const a = Math.random() * Math.PI * 2, v = (60 + Math.random() * 260) * sp;
+    parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v * .6 - 120 * sp, life: 1, c, s: 2 + Math.random() * 3 });
+  }
+}
+
+function drawSky(ms, hy, pulse) {
+  const top = mix([8, 18, 32], [22, 40, 70], alive), mid = mix([28, 44, 70], [70, 70, 118], alive), hor = mix([120, 72, 96], [255, 150, 112], alive * .8 + pulse * .15);
+  const gr = g.createLinearGradient(0, 0, 0, hy);
+  gr.addColorStop(0, rgba(top, 1)); gr.addColorStop(.6, rgba(mid, 1)); gr.addColorStop(1, rgba(hor, 1));
+  g.fillStyle = gr; g.fillRect(0, 0, Wd, hy + 2);
+  // stars
+  for (let k = 0; k < 90; k++) {
+    const az = (k * 2.399) % (Math.PI * 2), el = ((k * 7.31) % 1) * .55 + .08;
+    let d = az - yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
+    if (Math.abs(d) > 1.2) continue;
+    const x = cx + Math.tan(d) * focal, y = hy - el * hy * 1.4;
+    if (y < 0) continue;
+    g.fillStyle = `rgba(255,240,230,${(.25 + .5 * ((k * 13) % 7) / 7) * (1 - alive * .5) * (.7 + .3 * Math.sin(ms / 400 + k))})`;
+    g.fillRect(x, y, 1.6, 1.6);
+  }
+  // the breathing sun: swells over each 2-bar phrase, kicks on the beat
+  const br = .5 - .5 * Math.cos(((ms % PHR) + PHR) % PHR / PHR * Math.PI * 2);
+  const R = focal * (.15 + .025 * br + .012 * pulse);
+  const sy = hy + R * .2;
+  g.globalCompositeOperation = 'lighter';
+  const halo = g.createRadialGradient(cx, sy, R * .5, cx, sy, R * 3.2);
+  halo.addColorStop(0, `rgba(255,150,110,${.25 + alive * .25})`); halo.addColorStop(1, 'rgba(255,120,90,0)');
+  g.fillStyle = halo; g.fillRect(cx - R * 3.2, sy - R * 3.2, R * 6.4, R * 6.4);
+  g.globalCompositeOperation = 'source-over';
+  const sun = g.createLinearGradient(0, sy - R, 0, sy + R);
+  sun.addColorStop(0, '#ffe6b8'); sun.addColorStop(.6, '#ff9e74'); sun.addColorStop(1, '#f2687a');
+  g.fillStyle = sun; g.beginPath(); g.arc(cx, sy, R, 0, Math.PI * 2); g.fill();
+  // horizon bands across the sun
+  g.fillStyle = rgba(hor, .9);
+  for (let k = 0; k < 4; k++) { const yy = sy + R * (.15 + k * .2), hh = R * (.03 + k * .025); g.fillRect(cx - R, yy, R * 2, hh); }
+  // hills turn with you
+  [[.05, [30, 38, 66], 0], [.03, [18, 26, 46], 1.7]].forEach(([amp, col, ph]) => {
+    g.fillStyle = rgba(mix(col, [60, 50, 80], alive * .5), 1); g.beginPath(); g.moveTo(0, hy + 2);
+    for (let x = 0; x <= Wd + 8; x += 8) {
+      const az = yaw + Math.atan2(x - cx, focal) + ph;
+      const h = (amp + .022 * Math.sin(3 * az) + .016 * Math.sin(7 * az + 1) + .008 * Math.sin(17 * az + 2)) * Ht;
+      g.lineTo(x, hy - Math.max(0, h));
+    }
+    g.lineTo(Wd, hy + 2); g.closePath(); g.fill();
+  });
+  const gg = g.createLinearGradient(0, hy, 0, Ht);
+  gg.addColorStop(0, rgba(mix([22, 30, 48], [40, 34, 60], alive), 1)); gg.addColorStop(1, '#060c14');
+  g.fillStyle = gg; g.fillRect(0, hy, Wd, Ht - hy);
+}
+
+function drawRipples(ms) {
+  g.lineWidth = 1.5;
+  for (let b = Math.floor(ms / BEAT) - 3; b <= Math.floor(ms / BEAT); b++) {
+    const age = (ms - b * BEAT) / (BEAT * 4); if (age < 0 || age > 1) continue;
+    const r = 1 + age * 22, a = (1 - age) * (.14 + .3 * alive);
+    g.strokeStyle = `rgba(255,214,190,${a})`; g.beginPath();
+    for (let k = 0; k <= 64; k++) {
+      const th = k / 64 * Math.PI * 2, p0 = tc(Math.sin(th) * r, 0, Math.cos(th) * r), th1 = (k + 1) / 64 * Math.PI * 2;
+      seg(p0, tc(Math.sin(th1) * r, 0, Math.cos(th1) * r));
+    }
+    g.stroke();
+  }
+}
+
+function hwState(S, i) {
+  if (!S) return i === demoSel ? 'sel' : 'idle';
+  const p = S.P[i];
+  if (p.st === 'captured') return 'cap';
+  if (p.st === 'broken') return 'broken';
+  return i === S.sel ? 'sel' : 'idle';
+}
+
+function drawHighway(i, S, ms, LOOK) {
+  const st = hwState(S, i), c = RGB[i], grey = [120, 130, 140];
+  const col = st === 'broken' ? mix(c, grey, .75) : c;
+  const capPulse = st === 'cap' ? .5 + .5 * Math.exp(-(((ms % BEAT) + BEAT) % BEAT) / 140) : 0;
+  const base = { idle: .07, sel: .14, cap: .16 + capPulse * .1, broken: .05 }[st] + capFlash[i] * .3;
+  const stumble = S ? Math.max(0, 1 - (ms - SET.off - S.P[i].lostT) / 400) : 0;
+  const N = 9, rr = k => R0 - .6 + (LEN + .6) * (k / N) ** 1.5;
+  for (let k = 0; k < N; k++) {
+    if (!poly([wp(i, rr(k), -HW, 0), wp(i, rr(k), HW, 0), wp(i, rr(k + 1), HW, 0), wp(i, rr(k + 1), -HW, 0)])) continue;
+    g.fillStyle = rgba(stumble > 0 ? mix(col, [255, 60, 70], stumble) : col, (base + stumble * .15) * (1 - k / N * .85)); g.fill();
+  }
+  // edges and lane lines
+  const edgeA = { idle: .35, sel: .9, cap: .85, broken: .3 }[st];
+  for (const [l, a, w] of [[-HW, edgeA, 2.2], [HW, edgeA, 2.2], [-LW / 2, edgeA * .3, 1], [LW / 2, edgeA * .3, 1]]) {
+    g.lineWidth = w;
+    for (let k = 0; k < N; k++) {
+      g.strokeStyle = rgba(st === 'cap' ? mix(col, [255, 255, 255], .3) : col, a * (1 - k / N)); g.beginPath();
+      seg(wp(i, rr(k), l, 0), wp(i, rr(k + 1), l, 0)); g.stroke();
+    }
+  }
+  // beat lines and phrase gates rush toward you
+  const rOf = dt => R0 + dt / LOOK * LEN;
+  for (let b = Math.ceil(ms / BEAT); b * BEAT < ms + LOOK; b++) {
+    const t = b * BEAT, r = rOf(t - ms), f = 1 - (t - ms) / LOOK;
+    const isBar = t % BAR === 0;
+    g.strokeStyle = rgba(col, (isBar ? .55 : .22) * f * (st === 'idle' ? .6 : 1)); g.lineWidth = isBar ? 2 : 1;
+    g.beginPath(); seg(wp(i, r, -HW, 0), wp(i, r, HW, 0)); g.stroke();
+    if (t % PHR === 0 && t >= 0 && t <= SONG) {
+      g.strokeStyle = rgba(mix(col, [255, 255, 255], .45), .75 * f * (st === 'idle' ? .5 : 1)); g.lineWidth = 2.5;
+      g.beginPath();
+      for (let k = 0; k < 16; k++) {
+        const a0 = Math.PI * k / 16, a1 = Math.PI * (k + 1) / 16, R = HW * 1.12;
+        seg(wp(i, r, -Math.cos(a0) * R, Math.sin(a0) * R * .85), wp(i, r, -Math.cos(a1) * R, Math.sin(a1) * R * .85));
+      }
+      g.stroke();
+    }
+  }
+  // hit line and pads
+  const sel = S ? i === S.sel : i === demoSel;
+  g.strokeStyle = rgba(mix(col, [255, 255, 255], .5), sel ? .9 : .35); g.lineWidth = sel ? 3 : 1.5;
+  g.beginPath(); seg(wp(i, R0, -HW, .02), wp(i, R0, HW, .02)); g.stroke();
+  for (let l = 1; l <= 3; l++) {
+    const p = wp(i, R0, (l - 2) * LW, .03); if (p[2] < NEAR * 3) continue;
+    const s = sc(p), rx = .3 / p[2] * focal, L = padL[i][l];
+    g.lineWidth = 2; g.strokeStyle = rgba(col, sel ? .85 : .3);
+    g.beginPath(); g.ellipse(s[0], s[1], rx, rx * .42, 0, 0, Math.PI * 2); g.stroke();
+    if (L > .01) {
+      g.globalCompositeOperation = 'lighter'; g.globalAlpha = L;
+      g.drawImage(GLOW[i], s[0] - rx * 2.6, s[1] - rx * 2.6, rx * 5.2, rx * 5.2);
+      g.fillStyle = rgba(mix(col, [255, 255, 255], .6), .8); g.beginPath(); g.ellipse(s[0], s[1], rx * .9, rx * .38, 0, 0, Math.PI * 2); g.fill();
+      // a beam of light up the lane
+      const top = sc(wp(i, R0 + 7 * L, (l - 2) * LW, 0));
+      const bm = g.createLinearGradient(s[0], s[1], top[0], top[1]); bm.addColorStop(0, rgba(col, .5)); bm.addColorStop(1, rgba(col, 0));
+      g.strokeStyle = bm; g.lineWidth = rx * .9; g.beginPath(); g.moveTo(s[0], s[1]); g.lineTo(top[0], top[1]); g.stroke();
+      g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+    }
+  }
+}
+
+function collectNotes(i, S, ms, LOOK, list) {
+  const st = hwState(S, i), arr = NOTES[i], from = S ? S.P[i].from : -1e9;
+  for (let j = lb(arr, ms - 260); j < arr.length && arr[j].t < ms + LOOK; j++) {
+    const n = arr[j];
+    if (S && S.hit.has(n.id)) continue;
+    const dt = n.t - ms, r = R0 + dt / LOOK * LEN;
+    if (st === 'cap' && dt < 0) continue;
+    const p = wp(i, r, (n.lane - 2) * LW, .13);
+    if (p[2] < 2) continue;
+    let a = 1, glow = true, col = RGB[i];
+    if (st === 'idle') { a = .45; glow = false; }
+    if (st === 'cap') { a = .4; glow = false; col = mix(col, [255, 255, 255], .35); }
+    if (st === 'broken') { a = .35; glow = false; col = mix(col, [120, 130, 140], .8); }
+    if (st === 'sel' && n.t - W < from) { a = .35; glow = false; }
+    if (st === 'sel' && dt < -W) { a = Math.max(0, .5 + dt / 400); glow = false; col = mix(col, [90, 90, 100], .6); }
+    const fade = Math.min(1, (LOOK - dt) / 300);
+    list.push({ p, a: a * fade, glow, col, i, cap: st === 'cap' });
+  }
+}
+function drawNote(o) {
+  const s = sc(o.p), R = .3 / o.p[2] * focal;
+  g.globalAlpha = o.a;
+  if (o.glow) { g.globalCompositeOperation = 'lighter'; g.drawImage(GLOW[o.i], s[0] - R * 2.4, s[1] - R * 2.4, R * 4.8, R * 4.8); g.globalCompositeOperation = 'source-over'; }
+  g.fillStyle = rgba(mix(o.col, [0, 0, 0], .35), 1); g.beginPath(); g.ellipse(s[0], s[1] + R * .18, R, R * .5, 0, 0, Math.PI * 2); g.fill();
+  g.fillStyle = rgba(o.col, 1); g.beginPath(); g.ellipse(s[0], s[1], R, R * .5, 0, 0, Math.PI * 2); g.fill();
+  g.fillStyle = rgba(mix(o.col, [255, 255, 255], .7), .9); g.beginPath(); g.ellipse(s[0] - R * .15, s[1] - R * .12, R * .45, R * .17, 0, 0, Math.PI * 2); g.fill();
+  g.globalAlpha = 1;
+}
+
+function drawOrb(ms, S, pulse) {
+  const p = tc(Math.sin(yaw) * (R0 - 1.1), .3, Math.cos(yaw) * (R0 - 1.1)); if (p[2] < NEAR) return;
+  const s = sc(p), sel = S ? S.sel : demoSel;
+  const br = .5 - .5 * Math.cos(((ms % PHR) + PHR) % PHR / PHR * Math.PI * 2);
+  const R = (.17 + .03 * br + .03 * pulse) / p[2] * focal;
+  g.globalCompositeOperation = 'lighter';
+  g.drawImage(GLOW[sel], s[0] - R * 3, s[1] - R * 3, R * 6, R * 6);
+  g.globalCompositeOperation = 'source-over';
+  const gr = g.createRadialGradient(s[0] - R * .3, s[1] - R * .3, R * .1, s[0], s[1], R);
+  gr.addColorStop(0, '#fff'); gr.addColorStop(.5, PARTS[sel].col); gr.addColorStop(1, rgba(mix(RGB[sel], [0, 0, 0], .5), 1));
+  g.fillStyle = gr; g.beginPath(); g.arc(s[0], s[1], R, 0, Math.PI * 2); g.fill();
+}
+
+function drawCompass(S, ms) {
+  const X = cx, Y = Ht - 64, R = 34, sel = S ? S.sel : demoSel;
+  g.strokeStyle = 'rgba(255,255,255,.18)'; g.lineWidth = 1.5; g.beginPath(); g.arc(X, Y, R, 0, Math.PI * 2); g.stroke();
+  for (let i = 0; i < 4; i++) {
+    const rel = i * Math.PI / 2 - yaw, x = X + Math.sin(rel) * R, y = Y - Math.cos(rel) * R, st = hwState(S, i);
+    const r = i === sel ? 11 : 8;
+    if (st === 'cap') {
+      g.globalCompositeOperation = 'lighter'; g.drawImage(GLOW[i], x - 22, y - 22, 44, 44); g.globalCompositeOperation = 'source-over';
+      g.fillStyle = PARTS[i].col; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+    } else {
+      g.fillStyle = 'rgba(8,16,26,.9)'; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = st === 'broken' ? 'rgba(160,160,170,.6)' : PARTS[i].col; g.lineWidth = 2.5; g.stroke();
+    }
+  }
+  g.fillStyle = '#fff'; g.beginPath(); g.moveTo(X, Y - R + 18); g.lineTo(X - 6, Y - 2); g.lineTo(X + 6, Y - 2); g.closePath(); g.fill();
+  g.textAlign = 'center'; g.font = '600 15px Figtree, sans-serif';
+  // name and phrase pips under the compass
+  g.fillStyle = PARTS[sel].col; g.font = '500 14px Unbounded, sans-serif';
+  const st = hwState(S, sel);
+  g.fillText(PARTS[sel].name + (st === 'cap' ? ' · alive' : st === 'broken' ? ' · resting' : ''), X, Y + R + 26);
+  if (S && ms >= 0 && ms < SONG && st === 'sel') {
+    const ph = Math.floor(ms / PHR), n = CNT[sel][ph], h = S.P[sel].h[ph] || 0, lost = S.P[sel].lost === ph;
+    for (let k = 0; k < n; k++) {
+      const x = X - (n - 1) * 6 + k * 12, y = Y - R - 16;
+      g.fillStyle = lost ? 'rgba(255,110,110,.45)' : k < h ? PARTS[sel].col : 'rgba(255,255,255,.2)'; g.beginPath(); g.arc(x, y, 3.5, 0, Math.PI * 2); g.fill();
+    }
+  }
+}
+
+function drawEdges(S) {
+  const sel = S ? S.sel : demoSel;
+  [[-1, 3], [1, 1]].forEach(([side, d]) => {
+    const i = (sel + d) % 4, st = hwState(S, i), w = Math.min(160, Wd * .12);
+    const ex = side < 0 ? 0 : Wd, R = Ht * .5;
+    g.save(); g.translate(ex, Ht * .5); g.scale(w / R, 1);
+    const gr = g.createRadialGradient(0, 0, 0, 0, 0, R);
+    gr.addColorStop(0, rgba(RGB[i], st === 'cap' ? .38 : st === 'broken' ? .06 : .18)); gr.addColorStop(1, rgba(RGB[i], 0));
+    g.fillStyle = gr; g.fillRect(-R, -R, 2 * R, 2 * R); g.restore();
+    g.font = '500 14px Unbounded, sans-serif'; g.fillStyle = st === 'broken' ? 'rgba(200,200,210,.5)' : PARTS[i].col;
+    g.textAlign = side < 0 ? 'left' : 'right';
+    const label = (side < 0 ? '◀ ' : '') + PARTS[i].name + (st === 'cap' ? ' · alive' : '') + (side > 0 ? ' ▶' : '');
+    g.fillText(label, side < 0 ? 18 : Wd - 18, Ht * .5);
+  });
+  g.textAlign = 'center';
+}
+function drawMeter() {
+  const now = performance.now(), live = errs.filter(x => now - x.t < 4000);
+  if (!live.length) return;
+  const X = cx, Y = Ht - 168, w = Math.min(260, Wd * .4), sx = e => X + Math.max(-1.05, Math.min(1.05, e / W)) * w / 2;
+  g.fillStyle = 'rgba(255,255,255,.08)'; g.fillRect(X - w / 2, Y - 5, w, 10);
+  g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(X - w / 2 * 25 / W, Y - 5, w * 25 / W, 10);
+  g.fillStyle = 'rgba(255,255,255,.6)'; g.fillRect(X - 1, Y - 9, 2, 18);
+  live.forEach(x => {
+    const a = 1 - (now - x.t) / 4000, out = Math.abs(x.e) > W;
+    g.fillStyle = out ? `rgba(255,110,110,${a})` : `rgba(255,255,255,${a * .9})`; g.fillRect(sx(x.e) - 1.5, Y - 7, 3, 14);
+  });
+  g.font = '600 12px Figtree, sans-serif'; g.fillStyle = 'rgba(255,255,255,.55)';
+  g.textAlign = 'right'; g.fillText('early', X - w / 2 - 8, Y + 4); g.textAlign = 'left'; g.fillText('late', X + w / 2 + 8, Y + 4); g.textAlign = 'center';
+}
+function drawPrompts(S, ms) {
+  const t = performance.now();
+  g.textAlign = 'center';
+  if (banner) {
+    const age = (t - banner.t) / 2200;
+    if (age < 1) {
+      const a = Math.min(1, age * 6) * Math.min(1, (1 - age) * 3);
+      g.globalAlpha = a; g.fillStyle = '#fff'; g.font = `700 ${Math.round(Math.min(56, Wd * .08))}px Unbounded, sans-serif`;
+      g.fillText(banner.s, cx, Ht * .22); g.font = '600 16px Figtree, sans-serif'; g.fillStyle = 'rgba(255,255,255,.75)';
+      g.fillText(banner.sub, cx, Ht * .22 + 30); g.globalAlpha = 1;
+    } else banner = null;
+  }
+  if (!S) return;
+  if (ms < 0) {
+    const n = Math.ceil(-ms / BEAT);
+    if (n >= 1 && n <= 4) { g.fillStyle = 'rgba(255,255,255,.9)'; g.font = '700 44px Unbounded, sans-serif'; g.fillText(String(n), cx, Ht * .42); }
+  }
+  let msg = '';
+  const st = hwState(S, S.sel);
+  if (st === 'cap') {
+    const d = [1, 3, 2].find(d => S.P[(S.sel + d) % 4].st !== 'captured');
+    if (d === 1) msg = `Turn right to ${PARTS[(S.sel + 1) % 4].name}  ▶`;
+    else if (d === 3) msg = `◀  Turn left to ${PARTS[(S.sel + 3) % 4].name}`;
+    else if (d === 2) msg = `Turn twice to ${PARTS[(S.sel + 2) % 4].name}`;
+    else msg = 'Every part is alive. Breathe.';
+  } else if (tutorial === 1 && ms < PHR * 3) msg = 'Hit J  K  L as the notes cross the line';
+  else if (S.P[S.sel].lost === Math.floor(ms / PHR) && ms % PHR < PHR - 300) msg = 'Keep playing. A clean next phrase brings it alive';
+  else if (tutorial === 1) msg = 'Play every note in one phrase to bring the part alive';
+  if (st === 'cap') {
+    const d = [1, 3, 2].find(d => S.P[(S.sel + d) % 4].st !== 'captured');
+    if (d) {
+      const side = d === 3 ? -1 : 1, x = side < 0 ? 70 : Wd - 70, y = Ht * .5 + 40, k = 16 + 6 * Math.sin(t / 120);
+      g.fillStyle = PARTS[(S.sel + d) % 4].col; g.globalAlpha = .9;
+      g.beginPath(); g.moveTo(x + side * k * 1.6, y); g.lineTo(x - side * k * .4, y - k * 1.6); g.lineTo(x - side * k * .4, y + k * 1.6); g.closePath(); g.fill();
+      g.globalAlpha = 1;
+    }
+  }
+  if (msg) {
+    const a = .65 + .35 * Math.sin(t / 180);
+    g.font = `600 ${st === 'cap' ? 22 : 18}px Figtree, sans-serif`; g.fillStyle = `rgba(255,255,255,${a})`;
+    g.fillText(msg, cx, Ht - 130);
+  }
+}
+
+let lastT = performance.now();
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(.05, (now - lastT) / 1000); lastT = now;
+  pollPads();
+  let ms, S = null;
+  if (state === 'play') {
+    schedule();
+    ms = songAt(performance.now());
+    eng.advance(ms - SET.off - HOLD);
+    handle(eng.drain());
+    S = eng.S;
+    if (endAt && performance.now() > endAt) { endAt = 0; results(); }
+  } else if (state === 'pause' || state === 'results') { ms = pausedMs; S = eng && eng.S; }
+  else {
+    ms = (now * .75) % SONG;
+    const k = Math.floor(now / 3500) % 4;
+    if (k !== demoSel) { demoSel = k; yawT = k * Math.PI / 2; if (k === 0) yaw -= Math.PI * 2; }
+  }
+  // camera turn: fast ease with a little lean
+  yaw += (yawT - yaw) * (1 - Math.exp(-dt * 24));
+  const turning = Math.abs(yawT - yaw);
+  const capN = S ? S.P.filter(p => p.st === 'captured').length : 1;
+  alive += (capN / 4 - alive) * (1 - Math.exp(-dt * 2));
+  const drumsOn = S ? S.P[0].st === 'captured' : true;
+  const pulse = Math.exp(-(((ms % BEAT) + BEAT) % BEAT) / 120) * (drumsOn ? 1 : .35);
+  shake *= Math.exp(-dt * 10); redFlash *= Math.exp(-dt * 5);
+  for (let i = 0; i < 4; i++) { capFlash[i] *= Math.exp(-dt * 3); for (let l = 1; l <= 3; l++) padL[i][l] *= Math.exp(-dt * 9); }
+  shx = (Math.random() - .5) * 10 * shake; shy = (Math.random() - .5) * 6 * shake + pulse * (drumsOn && S ? 2 : 0);
+  const f0 = focal; focal *= 1 - Math.min(.08, turning * .08);
+  setCam();
+  const hy = cy - focal * Math.tan(CP);
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  drawSky(ms, hy, pulse);
+  drawRipples(ms);
+  const LOOK = look();
+  const order = [0, 1, 2, 3].sort((a, b) => wp(b, R0 + 6, 0, 0)[2] - wp(a, R0 + 6, 0, 0)[2]);
+  order.forEach(i => drawHighway(i, S, ms, LOOK));
+  const list = [];
+  order.forEach(i => collectNotes(i, S, ms, LOOK, list));
+  list.sort((a, b) => b.p[2] - a.p[2]).forEach(drawNote);
+  // captured parts flash their pads as they play themselves
+  if (S) for (let i = 0; i < 4; i++) if (S.P[i].st === 'captured') {
+    const arr = NOTES[i];
+    for (let j = lb(arr, lastMs); j < arr.length && arr[j].t <= ms; j++) {
+      if (arr[j].t <= lastMs) continue;
+      padL[i][arr[j].lane] = 1;
+      const p = wp(i, R0, (arr[j].lane - 2) * LW, .05);
+      if (p[2] > NEAR * 4) { const s = sc(p); burst(s[0], s[1], RGB[i], 5, .5); }
+    }
+  }
+  lastMs = ms;
+  // capture rings
+  for (let k = rings.length - 1; k >= 0; k--) {
+    const r = rings[k], age = (performance.now() - r.t) / 900;
+    if (age < 0) continue;
+    if (age > 1) { rings.splice(k, 1); continue; }
+    g.strokeStyle = rgba(RGB[r.i], (1 - age) * .9); g.lineWidth = 6 * (1 - age) + 1;
+    g.beginPath(); g.ellipse(cx, Ht * .62, age * Wd * .6, age * Wd * .6 * .3, 0, 0, Math.PI * 2); g.stroke();
+  }
+  // particles
+  g.globalCompositeOperation = 'lighter';
+  for (let k = parts.length - 1; k >= 0; k--) {
+    const p = parts[k]; p.life -= dt * 1.8;
+    if (p.life <= 0) { parts.splice(k, 1); continue; }
+    p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 420 * dt;
+    g.fillStyle = rgba(p.c, p.life); g.fillRect(p.x - p.s / 2, p.y - p.s / 2, p.s, p.s);
+  }
+  for (let i = 0; i < 4; i++) if (capFlash[i] > .02) { g.fillStyle = rgba(RGB[i], capFlash[i] * .14); g.fillRect(0, 0, Wd, Ht); }
+  g.globalCompositeOperation = 'source-over';
+  if (redFlash > .02) { g.fillStyle = `rgba(120,10,20,${redFlash * .22})`; g.fillRect(0, 0, Wd, Ht); }
+  g.drawImage(vign, 0, 0, Wd, Ht);
+  focal = f0;
+  // floating text
+  g.textAlign = 'center';
+  for (let k = texts.length - 1; k >= 0; k--) {
+    const x = texts[k], age = (performance.now() - x.t) / x.life;
+    if (age > 1) { texts.splice(k, 1); continue; }
+    g.globalAlpha = Math.min(1, (1 - age) * 2.5);
+    g.font = `${x.big ? 700 : 600} ${x.z * (x.big ? 1 + .15 * Math.max(0, 1 - age * 4) : 1)}px ${x.big ? 'Unbounded' : 'Figtree'}, sans-serif`;
+    g.fillStyle = x.c; g.fillText(x.s, x.x, x.y - age * 24);
+  }
+  g.globalAlpha = 1;
+  if (state !== 'title') { drawEdges(S); drawCompass(S, ms); drawMeter(); drawPrompts(S, ms); }
+  if (S) hud(S, ms);
+}
+
+let hudKey = '';
+function hud(S, ms) {
+  const sec = Math.min(NSEC - 1, Math.max(0, Math.floor(ms / SECMS)));
+  const k = [S.score, S.mult, S.streak, sec, Math.floor(ms / 250)].join();
+  if (k === hudKey) return; hudKey = k;
+  $('#score').textContent = S.score.toLocaleString();
+  $('#mult').textContent = '×' + S.mult;
+  $('#streak').textContent = 'Streak ' + S.streak;
+  const tot = S.hits + S.miss;
+  $('#acc').textContent = tot ? Math.round(S.hits / tot * 100) + '% hit' : 'Ready';
+  $('#secName').textContent = SECTIONS[sec].name;
+  $('#secSub').textContent = `Section ${sec + 1} of 4`;
+  $('#secBar').style.width = Math.max(0, Math.min(100, (ms - sec * SECMS) / SECMS * 100)) + '%';
+}
+function results() {
+  const S = eng.S; pausedMs = SONG; state = 'results';
+  $('#rScore').textContent = S.score.toLocaleString();
+  $('#rCaps').textContent = S.caps;
+  const tot = S.hits + S.miss; $('#rAcc').textContent = (tot ? Math.round(S.hits / tot * 100) : 0) + '%';
+  $('#rBest').textContent = S.best;
+  const acc = tot ? S.hits / tot : 0;
+  $('#resTitle').textContent = acc >= .98 ? 'Flawless breath' : acc >= .9 ? 'In the pocket' : acc >= .8 ? 'Locked in' : acc >= .65 ? 'Finding the groove' : 'Song complete';
+  $('#rCaps').textContent = S.caps + (S.fulls ? ` · ${S.fulls} full band` : '');
+  show('#results'); $('#again').focus();
+}
+
+addEventListener('keydown', e => { if (state === 'title' && e.code === 'Enter' && !$('#settings').classList.contains('on') && document.activeElement === document.body) startSong(); });
+window.MIB = { get eng() { return eng; }, get state() { return state; }, audio: () => ({ ctx, master, voice }), songMs: () => songAt(performance.now()) - SET.off, NOTES, PHR, SPH };
+requestAnimationFrame(frame);
+$('#play').focus();
+}
+</script>
+</body></html>
