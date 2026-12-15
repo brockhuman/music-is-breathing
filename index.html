@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Music Is Breathing</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="src/styles.css">
+</head>
+<body>
+  <main>
+    <section id="calibration" aria-labelledby="calibration-title">
+      <h1 id="calibration-title">Calibrate</h1>
+      <p>Wear wired headphones. Press <strong>Start clicks</strong>, then tap J, K, L or any lane button with each of the 8 clicks.</p>
+      <p>
+        <button type="button" data-cal-start>Start clicks</button>
+        <span data-cal-status role="status"></span>
+      </p>
+      <p>
+        Offset <output data-cal-offset>0</output> ms
+        <button type="button" data-cal-nudge="-5">−5 ms</button>
+        <button type="button" data-cal-nudge="5">+5 ms</button>
+      </p>
+    </section>
+
+    <section id="game" aria-label="Game">
+      <p>
+        <button type="button" id="play">Play</button>
+        <button type="button" id="download">Download press log (CSV)</button>
+      </p>
+      <canvas id="view" width="640" height="640" aria-label="Wireframe loop view"></canvas>
+      <p id="status" role="status">Press Play to start.</p>
+      <p class="keys">J K L lanes · A / D or ← / → switch part · Space restart</p>
+    </section>
+  </main>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
