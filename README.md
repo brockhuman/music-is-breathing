@@ -18,4 +18,4 @@ With Git and Node.js 22 or later installed, run the checks from the repository r
 node --test
 ```
 
-The checks use only built-in Node.js modules. See [AGENTS.md](AGENTS.md) for the review process.
+The checks use only built-in Node.js modules. Changes arrive as draft pull requests against `main`, and the owner reviews and merges them. See [AGENTS.md](AGENTS.md) for the review process.
