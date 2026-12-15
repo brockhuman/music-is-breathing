@@ -49,8 +49,13 @@
       ],
       "needs_human": false,
       "independent": false,
-      "status": "running",
-      "runId": "fb4df9da0a889180858455fe202dfc9c"
+      "status": "ready-for-owner",
+      "runId": "fb4df9da0a889180858455fe202dfc9c",
+      "prNumber": 2,
+      "headSha": "b2231691a632ea4037d2a55af259ef3d1f30b309",
+      "followUpIssues": [
+        "https://github.com/brockhuman/music-is-breathing/issues/3"
+      ]
     }
   ]
 }
