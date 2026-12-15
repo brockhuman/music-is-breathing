@@ -3,11 +3,11 @@
   "repo": "brockhuman/music-is-breathing",
   "manager": "claude",
   "run": {
-    "authorizedAt": "2026-12-15T00:38:37Z",
+    "authorizedAt": "2026-12-15T04:09:06Z",
     "scope": "item",
     "mode": "safe",
     "authorizedItemIds": [
-      "switch-groove"
+      "breathing-prototype"
     ],
     "builderMode": "boat"
   },
@@ -49,13 +49,34 @@
       ],
       "needs_human": false,
       "independent": false,
-      "status": "ready-for-owner",
+      "status": "merged",
       "runId": "fb4df9da0a889180858455fe202dfc9c",
       "prNumber": 2,
       "headSha": "b2231691a632ea4037d2a55af259ef3d1f30b309",
       "followUpIssues": [
         "https://github.com/brockhuman/music-is-breathing/issues/3"
-      ]
+      ],
+      "mergeSha": "7b449d940abcc63c88fb368eaf4e962db0272513"
+    },
+    {
+      "id": "breathing-prototype",
+      "type": "epic",
+      "slug": "breathing-prototype",
+      "title": "Bring the playable prototype into the repo",
+      "goal": "Bring the owner-approved playable prototype into the repo as real, tested code, building on the merged switch-groove engine. The prototype is a single file, reference/prototype.html, on branch claude/project-thread-uvkq2q (commit b2148e008d99773971e6336c654753a5fdebc400); fetch it with git and treat it as the source of truth for look, sound, charts and rules. Port it; do not redesign it. Original code only; no material, names or visuals from any commercial game; all sound synthesized in code.\n\nTarget stays: static browser app for Chrome on macOS served by `node play.mjs` (Node 22, built-in modules only, no npm dependencies, no build step). Keep the timing engine pure ES modules with no DOM or audio so `node --test` replays inputs without an audio device.\n\nScope:\n1. Engine (src/engine/): four playable parts in turn order drums, bass, keys, lead (bass to the right of drums). Keep the deterministic input log, phrase checkpoints and rollback from switch-groove. New rules, matching the prototype: one hit per note; the earliest eligible unplayed note on that button wins; hit window = config hitWindowMs with presets Relaxed 120, Normal 100 (default), Tight 60, edges inclusive; a part is captured the instant the last note of a clean phrase is hit (not at the boundary) and then plays its written notes plus ornaments until the section ends; a miss or a press matching no note costs that phrase's capture chance and resets streak and multiplier, but the part stays live and later notes in the same phrase still count as hits (no muting, no grey-out); a press near a note on the same button that is outside the window spends that note so one mistake is not counted twice; switching is immediate and notes already passing at the switch are not held against the player; every section start (every 8 phrases) resets all parts; optional auto-turn after a capture to the nearest part not yet alive (right, then left, then behind), and a manual turn within 400 ms after an auto-turn is ignored. Scoring: hit 10 if within 25 ms else 6, times multiplier (1-4, +1 per capture); capture bonus 25 x notes x multiplier; +1000 the moment all four parts are alive.\n2. Chart (src/engine/chart.js): the prototype's song exactly: 120 BPM, 2-bar phrases, 4 sections x 8 phrases (Inhale, Hold, Exhale, Breathe) with its chord progressions and patterns, including the easy E patterns in Inhale and the fills. Every note on the 16th grid; no note in the last eighth of a phrase.\n3. Audio (src/audio/): the prototype's synth voices and mix (kick, snare, hats, bass, bright keys stab, lead, pad with beat ducking, heartbeat, shaker, breath swell, riser, capture/full-band/break effects), compressor and limiter, lookahead scheduler on the AudioContext clock, captured parts auto-played on the audio clock, early hit sounds snapped to the note time.\n4. Input: keep switch-groove keyboard and gamepad mapping (J K L, A/D or arrows, Space restart, Esc/P pause; L1/West, R1/North, R2/East, D-pad, Start). Use event and gamepad timestamps mapped through AudioContext.getOutputTimestamp; guard getGamepads in a try/catch; ignore key repeat.\n5. View: replace the wireframe view with the prototype's canvas 3D scene: perspective highway per part, quick 90 degree turn, dusk sky with breathing sun and hills, ripples, notes, gates, pads, particles, compass, edge labels for neighbours, turn arrow cue, early/late meter with miss reasons, section banners, HUD, title, pause, results (accuracy titles) and Settings (audio offset with optional tap test, note speed, timing window, auto-turn toggle, volume; saved in localStorage). Pressing Play starts after one count-in bar; calibration never blocks play.\n6. Keep the press log and its CSV download. Keep config.js as the single tuning file (add the new values).\n7. README: update rules and controls to the above. Keep reference/prototype.html out of the final diff unless it is needed; do not touch AGENTS.md, CODEOWNERS or CI.\n\nAcceptance criteria (node --test unless marked):\n- Replay determinism still holds at 60 fps, 120 fps and with a 250 ms stall across a downbeat.\n- Window edges: exactly hitWindowMs early or late is a hit, +1 ms is not, for each preset.\n- Capture happens at the timestamp of the phrase's last hit, and the part auto-plays from then until the next section start.\n- After a miss, the next note in the same phrase is still judged a hit, the phrase cannot capture, and the following clean phrase captures.\n- An off-window press near a same-button note produces one mistake, not two.\n- Auto-turn selects the nearest part not yet alive; a manual turn within 400 ms after it is ignored.\n- Section start resets all four parts.\n- Chart: every note time is a multiple of 125 ms, no note falls in the last 250 ms of a phrase, same-button notes are at least 250 ms apart, Inhale is the sparsest section and Breathe the densest.\n- Every press produces one complete log row.\n- Browser QA (inspection): `node play.mjs` serves the app with no install; the page loads without console errors; Play starts the song with a count-in; the 3D highway, compass and HUD render; Settings opens with all five controls.\n- Listening and controller feel are checked by the owner after merge.\n\nConstraints: change only src/**, tests/**, index.html, play.mjs, package.json (no dependencies), README.md. No credentials, private notes, deploys or merges. Steps: plan, independent review, revised plan, build, draft PR, QA, CI, sandbox teardown, ready-for-owner handoff.\nBudget: one small Boat VM total for the entire run. Do not bake or create a replacement, reuse the same sandbox for all QA fixes, and do not touch any other sandbox. If a create result is uncertain, check the list instead of retrying the create. If a second VM would be needed, stop and report that to the owner. Verify teardown.",
+      "depends_on": [],
+      "migration": false,
+      "allowlist": [
+        "src/**",
+        "tests/**",
+        "index.html",
+        "play.mjs",
+        "package.json",
+        "README.md"
+      ],
+      "needs_human": false,
+      "independent": false,
+      "status": "launching"
     }
   ]
 }
