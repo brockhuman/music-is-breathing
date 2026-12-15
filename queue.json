@@ -2,17 +2,30 @@
   "version": 1,
   "repo": "brockhuman/music-is-breathing",
   "manager": "claude",
+  "run": {
+    "authorizedAt": "2026-12-15T00:11:42Z",
+    "scope": "item",
+    "mode": "safe",
+    "authorizedItemIds": [
+      "readme-note"
+    ],
+    "builderMode": "boat"
+  },
   "items": [
     {
       "id": "readme-note",
+      "type": "epic",
+      "slug": "readme-note",
       "title": "Add a short note to README.md",
+      "goal": "Add one short, accurate documentation note (one or two sentences) to README.md, under \"Development\", stating that changes arrive as draft pull requests against main and the owner reviews and merges them, consistent with AGENTS.md. Change README.md only: no other files, no credentials or private project material, no direct writes to main. Steps: plan, independent review, revised plan, build, draft PR, QA, CI, sandbox teardown, ready-for-owner handoff. No merges or deployments.\nBudget: one small Boat VM total for the entire test. Use size small, do not bake or create a replacement, and reuse that same sandbox ID for all QA fixes. If a create result is uncertain, check the list instead of retrying the create. If a second VM would be needed, stop and report that to the owner. Verify teardown.",
       "depends_on": [],
       "migration": false,
       "allowlist": [
         "README.md"
       ],
       "needs_human": false,
-      "status": "queued"
+      "independent": false,
+      "status": "launching"
     }
   ]
 }
