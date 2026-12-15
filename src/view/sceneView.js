@@ -4,7 +4,7 @@
 // It reads engine state and events; it never changes the game.
 
 import { config } from '../config.js'
-import { BAR_MS, BEAT_MS, PHRASE_MS, PLAYABLE_PARTS, SECTIONS, SONG_MS, notesBetween, phraseNotes } from '../engine/chart.js'
+import { BAR_MS, BEAT_MS, PHRASE_MS, PLAYABLE_PARTS, SECTION_MS, SECTIONS, SONG_MS, notesBetween, phraseNotes } from '../engine/chart.js'
 
 const PART_STYLE = [
   { name: 'Drums', color: '#ff6f61' },
@@ -546,8 +546,13 @@ export function createSceneView(canvas) {
       const next = d && PART_STYLE[(sel + d) % 4]
       if (d === 1) msg = `Turn right to ${next.name}  ▶`
       else if (d === 3) msg = `◀  Turn left to ${next.name}`
-      else if (d === 2) msg = `Turn twice to ${next.name}`
-      else msg = 'Every part is alive. Breathe.'
+      else if (d === 2) msg = `Turn either way to ${next.name}`
+      else {
+        const capturedAt = state.parts[state.selected].capturedAtMs
+        const end = (Math.floor(capturedAt / SECTION_MS) + 1) * SECTION_MS
+        const seconds = Math.max(0, Math.ceil((end - ms) / 1000))
+        msg = end === SONG_MS ? 'Full band · Enjoy the finale' : `Full band · Next section in ${seconds}s`
+      }
       if (d) {
         // A pulsing arrow toward the next part.
         const side = d === 3 ? -1 : 1
@@ -569,7 +574,7 @@ export function createSceneView(canvas) {
     else if (tutorial === 1) msg = 'Play every note in one phrase to bring the part alive'
     if (msg) {
       g.font = `600 ${st === 'cap' ? 22 : 18}px ${TEXT_FONT}`
-      g.fillStyle = `rgba(255,255,255,${0.65 + 0.35 * Math.sin(t / 180)})`
+      g.fillStyle = st === 'cap' ? '#fff' : `rgba(255,255,255,${0.65 + 0.35 * Math.sin(t / 180)})`
       g.fillText(msg, cx, height - 130)
     }
   }
@@ -601,7 +606,7 @@ export function createSceneView(canvas) {
       const now = performance.now()
       if (now - capturedTipAt < 900) return
       capturedTipAt = now
-      say('This part plays itself now. Turn to another', cx, height * 0.74, '#fff', 17, 1100)
+      say('This part plays itself now', cx, height * 0.74, '#fff', 17, 1100)
     },
 
     applyEvents(events, { hitWindowMs }) {

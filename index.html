@@ -18,9 +18,9 @@
 
   <div class="ov on" id="title"><div class="card">
     <h1>Music Is Breathing</h1>
-    <p>Four instruments stand around you. Play a phrase cleanly and that part comes alive and plays itself. Then turn, catch the next one, and build the whole song.</p>
+    <p>Play a clean phrase to make an instrument loop. <span id="turnHint"></span> Bring all four parts to life.</p>
     <button type="button" class="go" id="play">Play</button>
-    <div class="keys"><kbd>J</kbd> <kbd>K</kbd> <kbd>L</kbd> hit &nbsp;·&nbsp; <kbd>A</kbd> <kbd>D</kbd> or <kbd>←</kbd> <kbd>→</kbd> turn &nbsp;·&nbsp; <kbd>Esc</kbd> pause &nbsp;·&nbsp; <kbd>Space</kbd> restart<br>Controller: <kbd>L1</kbd> <kbd>R1</kbd> <kbd>R2</kbd> hit &nbsp;·&nbsp; D-pad turn &nbsp;·&nbsp; <kbd>Start</kbd> pause &nbsp;·&nbsp; any button to start</div>
+    <div class="keys"><kbd>J</kbd> <kbd>K</kbd> <kbd>L</kbd> hit &nbsp;·&nbsp; <kbd>Esc</kbd> pause &nbsp;·&nbsp; <kbd>Space</kbd> restart<br>Controller: <kbd>L1</kbd> <kbd>R1</kbd> <kbd>R2</kbd> hit &nbsp;·&nbsp; <kbd>Start</kbd> pause &nbsp;·&nbsp; South button to start</div>
     <div class="row"><button type="button" id="setT">Settings</button></div>
   </div></div>
 
@@ -52,7 +52,8 @@
     <p class="hint" id="tapMsg">Tap J along with 8 clicks and the offset sets itself.</p>
     <label for="spd">Note speed <output id="spdV">5</output></label>
     <input type="range" id="spd" min="1" max="9" step="1" value="5">
-    <label class="check"><input type="checkbox" id="auto"> Turn to the next part after a capture</label>
+    <label class="check"><input type="checkbox" id="auto"> Switch instruments automatically</label>
+    <p class="hint">Turn this off to switch manually with A / D, ← / → or the D-pad.</p>
     <label for="win">Timing window <output id="winV"></output></label>
     <select id="win">
       <option value="120">Relaxed (±120 ms)</option><option value="100">Normal (±100 ms)</option><option value="60">Tight (±60 ms)</option>

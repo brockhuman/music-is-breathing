@@ -14,8 +14,6 @@ import { PHRASE_COUNT, PHRASE_MS, PHRASES_PER_SECTION, PLAYABLE_PARTS, SECTION_M
 
 // Order of work that falls on the same millisecond.
 const ORDER = { boundary: -1, turn: 0, press: 2, deadline: 3 }
-// Auto-turn tries the part to the right, then the left, then behind.
-const AUTO_TURN_STEPS = [1, 3, 2]
 
 const compare = (a, b) => a.timeMs - b.timeMs || a.order - b.order || a.seq - b.seq
 const partIndex = (part) => PLAYABLE_PARTS.indexOf(part)
@@ -26,7 +24,6 @@ function initialState(selected) {
     nextPhrase: 1, // the next phrase boundary is at nextPhrase * PHRASE_MS
     deadlineIndex: PLAYABLE_PARTS.map(() => 0), // per part, the next note whose window has not closed
     selected,
-    lastAutoTurnMs: -Infinity,
     // status: idle | captured. attempts: phrase index -> notes hit in that phrase.
     // lostPhrase: the phrase a mistake cost. Only notes whose window opens at or
     // after availableFromMs can be missed.
@@ -53,7 +50,7 @@ export function eventKey(event) {
 }
 
 export function createEngine({ hitWindowMs = config.hitWindowMs, autoTurn = config.autoTurn, selected = PLAYABLE_PARTS[0] } = {}) {
-  const { perfectWindowMs, nearNoteMs, autoTurnGuardMs, scoring } = config
+  const { perfectWindowMs, nearNoteMs, scoring } = config
   const log = []
   const events = []
   const pressLog = []
@@ -89,7 +86,7 @@ export function createEngine({ hitWindowMs = config.hitWindowMs, autoTurn = conf
         deadline(point)
       } else {
         state.inputIndex++
-        if (point.type === 'turn') manualTurn(point)
+        if (point.type === 'turn') turn(point.timeMs, point.direction)
         else press(point)
       }
     }
@@ -119,17 +116,20 @@ export function createEngine({ hitWindowMs = config.hitWindowMs, autoTurn = conf
     }
   }
 
-  function turn(timeMs, direction, auto) {
+  // Look in the requested direction for a playable part. A loop cannot take hits.
+  function turn(timeMs, direction) {
     const count = PLAYABLE_PARTS.length
-    state.selected = PLAYABLE_PARTS[(partIndex(state.selected) + direction + count) % count]
-    const p = state.parts[state.selected]
-    p.availableFromMs = Math.max(p.availableFromMs, timeMs)
-    emit({ type: 'turn', atMs: timeMs, direction, to: state.selected, auto })
-  }
-
-  function manualTurn({ timeMs, direction }) {
-    if (timeMs - state.lastAutoTurnMs < autoTurnGuardMs) return // the camera is still swinging
-    turn(timeMs, direction, false)
+    const from = partIndex(state.selected)
+    for (let distance = 1; distance < count; distance++) {
+      const step = direction * distance
+      const to = PLAYABLE_PARTS[(from + step + count) % count]
+      const p = state.parts[to]
+      if (p.status === 'captured') continue
+      state.selected = to
+      p.availableFromMs = Math.max(p.availableFromMs, timeMs)
+      emit({ type: 'turn', atMs: timeMs, direction: step, to, auto: autoTurn })
+      return
+    }
   }
 
   function press({ timeMs, lane }) {
@@ -199,14 +199,8 @@ export function createEngine({ hitWindowMs = config.hitWindowMs, autoTurn = conf
       state.score += scoring.fullBand
       state.fullBands++
       emit({ type: 'full', atMs: timeMs })
-    }
-    if (autoTurn && part === state.selected) {
-      const i = partIndex(part)
-      const step = AUTO_TURN_STEPS.find((d) => state.parts[PLAYABLE_PARTS[(i + d) % PLAYABLE_PARTS.length]].status !== 'captured')
-      if (step) {
-        state.lastAutoTurnMs = timeMs
-        turn(timeMs, step === 3 ? -1 : step, true)
-      }
+    } else if (autoTurn) {
+      turn(timeMs, 1)
     }
   }
 
@@ -221,13 +215,15 @@ export function createEngine({ hitWindowMs = config.hitWindowMs, autoTurn = conf
   }
 
   return {
-    /** Add a press ({lane}) or turn ({direction: -1 | 1}) input at event.timeMs. */
+    /** Queue a press or manual turn. Ignored turns must not advance or rewind the judge. */
     input(event) {
+      if (event.type === 'turn' && autoTurn) return false
       const entry = { ...event, order: ORDER[event.type], seq: seq++ }
       let i = log.length
       while (i > 0 && compare(log[i - 1], entry) > 0) i--
       log.splice(i, 0, entry)
       if (entry.timeMs < clockMs) rollback(entry.timeMs)
+      return true
     },
 
     /** Process everything strictly before timeMs. */

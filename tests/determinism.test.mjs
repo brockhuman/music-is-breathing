@@ -13,36 +13,27 @@ function jitterSource() {
   }
 }
 
-// Manual turning: phrase k plays part k mod 4, then turns right 200 ms before the next phrase.
-function manualScript() {
+// Each section starts on the instrument that completed the previous one.
+// A manual player turns 200 ms before each new part. The last section includes
+// a missed note and an extra press so the script exercises recovery too.
+function songScript(manual = false) {
   const jitter = jitterSource()
   const inputs = []
-  for (let k = 0; k < PHRASE_COUNT; k++) {
-    phraseNotes(PLAYABLE_PARTS[k % 4], k).forEach((note, i) => {
-      if (k % 7 === 3 && i === 2) return // a missed note
-      inputs.push({ type: 'press', timeMs: note.timeMs + jitter(), lane: note.lane })
-    })
-    if (k % 5 === 2) inputs.push({ type: 'press', timeMs: k * PHRASE_MS + 1300, lane: 2 }) // an extra press
-    inputs.push({ type: 'turn', timeMs: (k + 1) * PHRASE_MS - 200, direction: 1 })
-  }
-  return inputs.sort((a, b) => a.timeMs - b.timeMs)
-}
-
-// Auto-turn: the first four phrases of each section play drums, bass, keys, lead,
-// each capture turns to the next part, and one manual turn returns to drums before
-// the next section. The last section has a missed bass note.
-function autoScript() {
-  const jitter = jitterSource()
-  const inputs = []
+  let part = 0
   for (let k = 0; k < PHRASE_COUNT; k++) {
     const slot = k % PHRASES_PER_SECTION
-    if (slot < 4) {
-      phraseNotes(PLAYABLE_PARTS[slot], k).forEach((note, i) => {
-        if (k === 25 && i === 1) return
-        inputs.push({ type: 'press', timeMs: note.timeMs + jitter(), lane: note.lane })
-      })
+    if (slot >= PLAYABLE_PARTS.length) continue
+    if (slot > 0) {
+      if (manual) inputs.push({ type: 'turn', timeMs: k * PHRASE_MS - 200, direction: 1 })
+      part = (part + 1) % PLAYABLE_PARTS.length
     }
-    if (slot === PHRASES_PER_SECTION - 1) inputs.push({ type: 'turn', timeMs: (k + 1) * PHRASE_MS - 200, direction: 1 })
+    phraseNotes(PLAYABLE_PARTS[part], k).forEach((note, i) => {
+      if (k === 25 && i === 1) return
+      // A press just before a section reset still belongs to the old loop.
+      const timeMs = Math.max(k * PHRASE_MS, note.timeMs + jitter())
+      inputs.push({ type: 'press', timeMs, lane: note.lane })
+    })
+    if (k === 27) inputs.push({ type: 'press', timeMs: k * PHRASE_MS + 1300, lane: 2 })
   }
   return inputs.sort((a, b) => a.timeMs - b.timeMs)
 }
@@ -87,8 +78,8 @@ function reference(script, options) {
 const outcome = (engine) => ({ pressLog: engine.pressLog, events: engine.events, state: engine.state })
 
 for (const [name, script, options] of [
-  ['manual turns', manualScript(), { autoTurn: false }],
-  ['auto-turn', autoScript(), { autoTurn: true }],
+  ['manual turns', songScript(true), { autoTurn: false }],
+  ['auto-turn', songScript(), { autoTurn: true }],
 ]) {
   test(name + ': the script exercises every kind of decision', () => {
     const engine = reference(script, options)
@@ -115,10 +106,20 @@ for (const [name, script, options] of [
 }
 
 test('auto-turn: the drums capture and its turn land inside the first stall', () => {
-  const engine = reference(autoScript(), { autoTurn: true })
+  const engine = reference(songScript(), { autoTurn: true })
   const capture = engine.events.find((e) => e.type === 'capture')
   const firstTurn = engine.events.find((e) => e.type === 'turn')
   assert.equal(capture.part, 'drums')
   assert.ok(capture.atMs > STALLS[0].fromMs && capture.atMs < STALLS[0].toMs, 'captured at ' + capture.atMs)
   assert.deepEqual([firstTurn.atMs, firstTurn.to, firstTurn.auto], [capture.atMs, 'bass', true])
+})
+
+test('late turn inputs cannot change a full automatic run, even across a stall', () => {
+  const song = songScript()
+  const expected = outcome(reference(song, {}))
+  const turns = song.map(({ timeMs }, i) => ({ type: 'turn', direction: i % 2 ? -1 : 1, timeMs: timeMs + 1 }))
+  const noisy = song.concat(turns).sort((a, b) => a.timeMs - b.timeMs)
+  for (const times of [ticks(60), ticks(120), ticks(60, STALLS)]) {
+    assert.deepEqual(outcome(play(noisy, {}, times).engine), expected)
+  }
 })

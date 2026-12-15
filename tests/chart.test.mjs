@@ -29,7 +29,6 @@ test('config is frozen and holds the reviewed defaults', () => {
   assert.equal(config.hitWindowMs, 100)
   assert.equal(config.perfectWindowMs, 25)
   assert.equal(config.nearNoteMs, 200)
-  assert.equal(config.autoTurnGuardMs, 400)
   assert.equal(config.noteSpeed, 5)
   assert.deepEqual([config.offsetMs, config.offsetMinMs, config.offsetMaxMs], [0, -150, 150])
   assert.deepEqual([config.volume, config.masterGainScale, config.autoTurn], [0.8, 0.62, true])
