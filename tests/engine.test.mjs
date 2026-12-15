@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { HIT_WINDOW_PRESETS } from '../src/config.js'
-import { PHRASE_MS, SECTION_MS, SONG_MS, phraseNotes } from '../src/engine/chart.js'
+import { PHRASE_MS, PHRASES_PER_SECTION, PLAYABLE_PARTS, SECTION_MS, SONG_MS, phraseNotes } from '../src/engine/chart.js'
 import { createEngine } from '../src/engine/engine.js'
 import { PRESS_LOG_COLUMNS, pressLogToCsv } from '../src/engine/pressLog.js'
 
@@ -153,48 +153,61 @@ test('turns take effect at once and notes already passing are not held against y
   assert.equal(left.selected, 'keys')
 })
 
-test('auto-turn picks the nearest part not yet alive: right, then left, then behind', () => {
-  const engine = createEngine({ selected: 'bass' })
-  pressAll(engine, phraseNotes('bass', 0)) // captured at 3500, turns right to keys
-  engine.input(turn(3950)) // keys -> lead
-  pressAll(engine, phraseNotes('lead', 1)) // captured at 7000, right is drums
-  pressAll(engine, phraseNotes('drums', 2)) // right bass and left lead are alive: turn to keys behind
-  pressAll(engine, phraseNotes('keys', 3))
-  engine.advance(4 * PHRASE_MS)
-  assert.deepEqual(find(engine, 'turn').map((e) => [e.atMs, e.direction, e.to, e.auto]), [
-    [3500, 1, 'keys', true],
-    [3950, 1, 'lead', false],
-    [7000, 1, 'drums', true],
-    [11500, 2, 'keys', true],
-  ])
-  assert.deepEqual(find(engine, 'full').map((e) => e.atMs), [15000])
-  assert.equal(engine.state.fullBands, 1)
-  assert.equal(engine.state.captures, 4)
-
-  const toLeft = createEngine()
-  pressAll(toLeft, DRUMS_0) // drums alive at 3500, turns right to bass
-  toLeft.input(turn(3950, -1))
-  toLeft.input(turn(3951, -1))
-  pressAll(toLeft, phraseNotes('lead', 1)) // right is drums, alive: turn left to keys
-  toLeft.advance(2 * PHRASE_MS)
-  assert.deepEqual(find(toLeft, 'turn').map((e) => [e.atMs, e.direction, e.to]), [
-    [3500, 1, 'bass'], [3950, -1, 'drums'], [3951, -1, 'lead'], [7000, -1, 'keys'],
-  ])
+test('automatic switching stays on the next playable part despite manual input', () => {
+  const engine = createEngine()
+  engine.input(turn(0))
+  pressAll(engine, DRUMS_0)
+  engine.advance(3600)
+  assert.equal(engine.selected, 'bass')
+  // The old 400 ms guard let this left turn land back on the looping drums.
+  assert.equal(engine.input(turn(3950, -1)), false)
+  pressAll(engine, phraseNotes('bass', 1))
+  engine.advance(8000)
+  assert.deepEqual(find(engine, 'capture').map((e) => e.part), ['drums', 'bass'])
+  assert.equal(engine.selected, 'keys')
+  assert.ok(engine.pressLog.every((row) => row.result === 'hit'))
+  assert.deepEqual(find(engine, 'break'), [])
+  assert.deepEqual(find(engine, 'turn').map((e) => [e.to, e.auto]), [['bass', true], ['keys', true]])
 })
 
-test('manual turns are ignored for 400 ms after an auto-turn and auto-turn can be off', () => {
-  const engine = createEngine()
-  pressAll(engine, DRUMS_0)
-  engine.input(turn(3500 + 399))
-  engine.input(turn(3500 + 400))
-  engine.advance(4000)
-  assert.deepEqual(find(engine, 'turn').map((e) => [e.atMs, e.to, e.auto]), [[3500, 'bass', true], [3900, 'keys', false]])
+test('auto-turn from any starting part stops at a full band and resumes after reset', () => {
+  for (const start of PLAYABLE_PARTS.keys()) {
+    const order = PLAYABLE_PARTS.slice(start).concat(PLAYABLE_PARTS.slice(0, start))
+    const engine = createEngine({ selected: order[0] })
+    for (const [k, part] of order.entries()) pressAll(engine, phraseNotes(part, k))
+    engine.input(turn(SECTION_MS - 1))
+    engine.advance(SECTION_MS)
+    assert.deepEqual(find(engine, 'turn').map((e) => e.to), order.slice(1))
+    assert.equal(engine.state.fullBands, 1)
+    pressAll(engine, phraseNotes(order.at(-1), PHRASES_PER_SECTION))
+    engine.advance(SECTION_MS + PHRASE_MS)
+    assert.equal(engine.state.captures, 5)
+    assert.equal(engine.selected, order[0])
+  }
+})
 
-  const off = createEngine({ autoTurn: false })
-  pressAll(off, DRUMS_0)
-  off.advance(4000)
-  assert.equal(off.selected, 'drums')
-  assert.deepEqual(find(off, 'turn'), [])
+test('manual mode waits for a turn and skips looping parts in either direction', () => {
+  const engine = createEngine({ autoTurn: false })
+  pressAll(engine, DRUMS_0)
+  engine.advance(3600)
+  assert.equal(engine.selected, 'drums')
+  assert.deepEqual(find(engine, 'turn'), [])
+  engine.input(turn(3700)) // drums to bass
+  engine.input(turn(3800, -1)) // skip drums to lead
+  engine.input(turn(3900)) // skip drums to bass
+  pressAll(engine, phraseNotes('bass', 1))
+  engine.input(turn(7800)) // keys
+  pressAll(engine, phraseNotes('keys', 2))
+  engine.input(turn(11800)) // lead
+  engine.input(turn(11900, -1)) // lead is the only playable part
+  pressAll(engine, phraseNotes('lead', 3))
+  engine.input(turn(20000)) // full band
+  engine.advance(SECTION_MS)
+  assert.deepEqual(find(engine, 'turn').map((e) => [e.direction, e.to, e.auto]), [
+    [1, 'bass', false], [-2, 'lead', false], [2, 'bass', false], [1, 'keys', false], [1, 'lead', false],
+  ])
+  assert.equal(engine.state.fullBands, 1)
+  assert.equal(engine.state.misses, 0)
 })
 
 test('scoring: hit points times the multiplier, capture bonus per phrase note, and the full band', () => {

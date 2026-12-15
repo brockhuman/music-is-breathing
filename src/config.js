@@ -13,8 +13,6 @@ export const config = Object.freeze({
   judgeDelayMs: 80,
   // Milliseconds around an off-window press searched for the note it was aimed at.
   nearNoteMs: 200,
-  // Milliseconds after an auto-turn during which a manual turn is ignored.
-  autoTurnGuardMs: 400,
   // Analog R2 travel, 0 to 1, at which the trigger counts as a press.
   triggerThreshold: 0.5,
   // Note speed setting, 1 (slow) to 9 (fast). See lookAheadMsForSpeed in src/view/settings.js.
@@ -31,7 +29,7 @@ export const config = Object.freeze({
   // Master volume, 0 to 1, and the master gain (0 to 1) at full volume.
   volume: 0.8,
   masterGainScale: 0.62,
-  // Turn to the next part that is not alive yet after a capture (on or off).
+  // Switch parts automatically on capture. Switch manually only when off.
   autoTurn: true,
   // Milliseconds of audio booked ahead of the AudioContext clock, and milliseconds between bookings.
   scheduleAheadMs: 200,

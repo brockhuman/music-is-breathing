@@ -42,10 +42,18 @@ const panel = createSettingsPanel({
   settings,
   onChange(key) {
     saveSettings(storage, settings)
+    if (key === 'autoTurn') updateTurnHint()
     if (key === 'volume') audio?.setVolume(settings.volume)
     if (key === 'offsetMs' && clock) clock.offsetMs = settings.offsetMs
   },
 })
+
+function updateTurnHint() {
+  $('#turnHint').textContent = settings.autoTurn
+    ? 'The game switches instruments for you.'
+    : 'Switch instruments with A / D, ← / → or the D-pad.'
+}
+updateTurnHint()
 
 function ensureAudio() {
   if (!audioCtx) {
@@ -179,7 +187,7 @@ function playPress({ timeMs, lane }) {
 }
 
 function playTurn({ timeMs, direction }) {
-  engine.input({ type: 'turn', timeMs, direction })
+  if (!engine.input({ type: 'turn', timeMs, direction })) return
   engine.advance(timeMs + 1)
   pump()
 }

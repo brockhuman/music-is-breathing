@@ -1,6 +1,6 @@
 # Music Is Breathing
 
-An original rhythm game about building a mix as you play. Four instruments stand around you on highways of light: drums, bass, keys, and lead. Play a phrase of one part cleanly and that part comes alive and plays itself. Then turn to the next part and build the whole song.
+An original rhythm game about building a mix as you play. Four instruments stand around you on highways of light: drums, bass, keys, and lead. Play a phrase of one part cleanly and that part comes alive and plays itself. The game turns to the next instrument for you. Build the whole song one part at a time.
 
 ## First experiment
 
@@ -28,7 +28,7 @@ You need Node.js 22 or later and Chrome.
 | Lane 1 | J | L1 or West (□ / X) |
 | Lane 2 | K | R1 or North (△ / Y) |
 | Lane 3 | L | R2 or East (○ / B) |
-| Turn left / right | A / D or ← / → | D-pad left / right |
+| Turn left / right (manual mode only) | A / D or ← / → | D-pad left / right |
 | Pause | Esc or P | Start / Options |
 | Resume | Esc | Start or South (✕ / A) |
 | Restart | Space | |
@@ -50,7 +50,8 @@ Holding a key down does not repeat it. R2 counts as pressed once it passes the t
 - **Mistakes.** A missed note, or a press with no note in the window, costs that phrase: the phrase can no longer capture, and your streak and multiplier reset. The part never goes silent. It dips for a moment, its next note is live straight away, and a clean next phrase still captures it.
 - **Near misses.** For a press outside the window, the game finds the closest unplayed note of the part within 200 ms, on any lane, and tells you if you were early, late, or on the wrong key. If that note is on the lane you pressed, it is used up, so one mistake is not counted twice.
 - **Turning.** A turn takes effect at once. Notes already passing when you turn to a part are not counted against you. Parts you are not facing are never judged.
-- **Auto-turn.** When on, capturing the part you face turns you to the nearest part that is not alive yet: right first, then left, then behind. Manual turns are ignored for 400 ms after an auto-turn.
+- **Automatic switching (default).** Each capture moves you to the next instrument. Turn keys and the D-pad have no effect. When all four parts are looping, listen until the next section or the end of the song.
+- **Manual switching.** Turn off automatic switching in Settings to choose your next instrument. A turn skips any parts already looping. If only your instrument is left to play, you stay there.
 - **Sections.** Every section start resets all four parts, and you build the mix again. The song ends after the fourth section, and the results show your score, captures, notes hit, and best streak.
 - **Restart.** Space restarts the song from the count-in.
 
@@ -68,7 +69,7 @@ Settings are saved in the browser and apply at once unless noted.
 - **Audio offset** (−150 to 150 ms): moves every press earlier or later. Positive values are for presses that land late.
 - **Tap test** (optional, title screen only): listen to 4 clicks, then tap J (or any lane) on the next 8. The middle of your timing errors becomes the offset. Play never requires it.
 - **Note speed** (1 to 9): how fast notes travel, from 2.5 s of notes on screen at 1 to about 1 s at 9.
-- **Auto-turn** (on or off): applies from the next song start.
+- **Switch instruments automatically** applies from the next song start.
 - **Timing window**: Relaxed (±120 ms), Normal (±100 ms), or Tight (±60 ms). Applies from the next song start.
 - **Volume** (0 to 100%).
 
