@@ -1,0 +1,14 @@
+{
+  "name": "music-is-breathing",
+  "version": "0.1.0",
+  "private": true,
+  "description": "An original rhythm game about building a mix as you play.",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node play.mjs",
+    "test": "node --test"
+  }
+}
