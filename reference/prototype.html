@@ -84,13 +84,14 @@ input[type=range]{width:100%;height:32px;accent-color:var(--acc)}
   <input type="range" id="off" min="-150" max="150" step="1" value="0">
   <p class="hint">Only needed if hits feel late or early. Wireless headphones often need 100 ms or more.</p>
   <div class="row" style="justify-content:flex-start"><button id="tap">Tap test</button></div>
+  <p class="hint" id="latMsg"></p>
   <p class="hint" id="tapMsg">Tap J along with 8 clicks and the offset sets itself.</p>
   <label for="spd">Note speed <output id="spdV">5</output></label>
   <input type="range" id="spd" min="1" max="9" step="1" value="5">
   <label style="display:flex;gap:10px;align-items:center;min-height:44px"><input type="checkbox" id="auto" style="width:22px;height:22px;accent-color:var(--acc)"> Turn to the next part after a capture</label>
   <label for="win">Timing window <output id="winV"></output></label>
   <select id="win" style="width:100%;min-height:44px;font:16px Figtree,sans-serif;border-radius:10px;background:#13283a;color:var(--ink);border:1px solid rgba(255,255,255,.2);padding:0 10px">
-    <option value="120">Relaxed (±120 ms)</option><option value="100">Normal (±100 ms)</option><option value="60">Tight (±60 ms)</option>
+    <option value="140">Relaxed (±140 ms)</option><option value="120">Normal (±120 ms)</option><option value="60">Tight (±60 ms)</option>
   </select>
   <label for="vol">Volume <output id="volV">80%</output></label>
   <input type="range" id="vol" min="0" max="1" step="0.05" value="0.8">
@@ -194,7 +195,10 @@ const NOTES = PARTS.map(() => []), AUTO = PARTS.map(() => []), CNT = PARTS.map((
     }
   });
   AUTO.forEach(a => a.sort((x, y) => x.t - y.t));
+  // Each note's window is capped at half the gap to its neighbours on the same button, so even wide windows never overlap.
+  NOTES.forEach(arr => { const last = {}; arr.forEach(n => { const q = last[n.lane]; n.gl = q ? (n.t - q.t) / 2 : 1e9; n.gr = 1e9; if (q) q.gr = n.gl; last[n.lane] = n; }); });
 }
+const wL = n => Math.min(W, n.gl), wR = n => Math.min(W, n.gr);
 const lb = (arr, t) => { let lo = 0, hi = arr.length; while (lo < hi) { const m = (lo + hi) >> 1; if (arr[m].t < t) lo = m + 1; else hi = m; } return lo; };
 
 // ---------------- Timing engine ----------------
@@ -209,7 +213,7 @@ function makeEngine() {
     let best = { t: S.bk * PHR, o: -1, k: 'b' };
     for (let i = 0; i < 4; i++) {
       const n = NOTES[i][S.dl[i]];
-      if (n && n.t + W < best.t) best = { t: n.t + W, o: 3, k: 'd', i, n };
+      if (n && n.t + wR(n) < best.t) best = { t: n.t + wR(n), o: 3, k: 'd', i, n };
     }
     return best;
   }
@@ -260,7 +264,7 @@ function makeEngine() {
       const arr = NOTES[i];
       for (let j = lb(arr, t - W); j < arr.length && arr[j].t <= t + W; j++) {
         const n = arr[j];
-        if (n.lane === lane && !S.hit.has(n.id)) {
+        if (n.lane === lane && !S.hit.has(n.id) && t >= n.t - wL(n) && t <= n.t + wR(n)) {
           S.hit.add(n.id); if (n.ph !== p.lost) p.h[n.ph] = (p.h[n.ph] || 0) + 1;
           S.streak++; S.best = Math.max(S.best, S.streak); S.hits++;
           const err = t - n.t; S.score += (Math.abs(err) <= 25 ? 10 : 6) * S.mult;
@@ -292,9 +296,11 @@ function makeEngine() {
 }
 
 // ---------------- Settings ----------------
-const SET = { off: 0, spd: 5, vol: .8, auto: true, win: 100 };
+const SET = { off: 0, spd: 5, vol: .8, auto: true, win: 120 };
 try { Object.assign(SET, JSON.parse(localStorage.getItem('mib.settings') || '{}')); } catch (e) {}
-W = [60, 100, 120].includes(SET.win) ? SET.win : 100;
+// Settings saved before the windows widened move up one step: old Normal 100 -> 120, old Relaxed 120 -> 140.
+if (!SET.w2) { SET.win = SET.win === 60 ? 60 : SET.win === 120 ? 140 : 120; SET.w2 = 1; }
+W = [60, 120, 140].includes(SET.win) ? SET.win : 120;
 const saveSet = () => { try { localStorage.setItem('mib.settings', JSON.stringify(SET)); } catch (e) {} };
 const look = () => 2700 - SET.spd * 180;
 
@@ -481,6 +487,7 @@ const parts = [], texts = [], rings = [], errs = [], hitErrs = [];
 let offTip = 0, autoAt = -1e9;
 let banner = null, tutorial = 0;
 
+let warmed = false;
 function startSong() {
   if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
   initAudio();
@@ -490,6 +497,8 @@ function startSong() {
   eng = makeEngine();
   offEst = null;
   t0 = ctx.currentTime + .12 + BAR / 1000;
+  // Warm up every voice once, inaudibly, so the first real hit doesn't pay for setup.
+  if (!warmed) { warmed = true; const w = ctx.currentTime + .02, q = .001; [1, 2, 3].forEach(l => drum(l, w, q, fx)); bass(38, w, .1, q, fx); keys('Dm9', 1, w, .1, q, fx); lead(74, w, .1, q, fx); }
   schedT = -BAR - 1; ap = [0, 0, 0, 0]; lastMs = -1e9;
   yawT = Math.round(yaw / (Math.PI / 2)) * Math.PI / 2; yaw = yawT;
   const k = Math.round(yawT / (Math.PI / 2)); eng.S.sel = ((k % 4) + 4) % 4;
@@ -640,11 +649,13 @@ addEventListener('keydown', e => {
     if ($('#settings').classList.contains('on')) closeSettings();
     else if (state === 'pause') resumeGame();
   }
-});
+}, { capture: true });
 addEventListener('blur', pauseGame);
 document.addEventListener('visibilitychange', () => { if (document.hidden) pauseGame(); });
 
 const padPrev = {};
+// Controllers are polled every 4 ms, not just once a frame, so a button press sounds sooner.
+setInterval(() => { if (state === 'play' || tap) pollPads(); }, 4);
 function pollPads() {
   let pads = [];
   try { pads = navigator.getGamepads ? navigator.getGamepads() || [] : []; } catch (e) { return; }
@@ -692,6 +703,10 @@ $('#setT').onclick = () => openSettings('#title');
 $('#setP').onclick = () => openSettings('#pause');
 $('#closeSet').onclick = closeSettings;
 function syncSet() {
+  if (ctx) {
+    const ms = Math.round(((ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1000);
+    $('#latMsg').textContent = ms ? `Your audio output adds about ${ms} ms.` + (ms > 40 ? ' That is high, which usually means Bluetooth. Wired headphones or the built-in speakers will feel tighter.' : ' That is a good, low number.') : '';
+  }
   $('#off').value = SET.off; $('#offV').textContent = SET.off + ' ms';
   $('#spd').value = SET.spd; $('#spdV').textContent = SET.spd;
   $('#auto').checked = SET.auto;
