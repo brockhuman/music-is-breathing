@@ -3,11 +3,11 @@
   "repo": "brockhuman/music-is-breathing",
   "manager": "claude",
   "run": {
-    "authorizedAt": "2026-12-15T00:11:42Z",
+    "authorizedAt": "2026-12-15T00:38:37Z",
     "scope": "item",
     "mode": "safe",
     "authorizedItemIds": [
-      "readme-note"
+      "switch-groove"
     ],
     "builderMode": "boat"
   },
@@ -25,10 +25,31 @@
       ],
       "needs_human": false,
       "independent": false,
-      "status": "ready-for-owner",
+      "status": "blocked",
+      "blockedReason": "PR 1 closed unmerged by owner (intentional, confirmed 2026-12-15)",
       "runId": "bff63f983ba35118dc50071b98c3a791",
       "prNumber": 1,
       "headSha": "2a9578732c3329a87b274d681110b302176dd84f"
+    },
+    {
+      "id": "switch-groove",
+      "type": "epic",
+      "slug": "switch-groove",
+      "title": "Playable instrument-switch exercise",
+      "goal": "Build the first playable exercise for Music Is Breathing: \"Can I switch instruments without losing the groove?\" Original code only. Do not use or imitate material, names, constants or visuals from any existing commercial game. All sound is synthesized in code (no sample files).\n\nTarget: a static browser app (Chrome on macOS) served by `node play.mjs` (Node 22, built-in modules only, no npm dependencies, no build step). Keep the timing engine as pure ES modules with no DOM or audio access so `node --test` can replay inputs without an audio device.\n\nScope:\n1. Timing engine (src/engine/): song clock in milliseconds; an original 8-bar 4/4 loop at 150 BPM with three parts (backing pulse, drums, bass), each playable part charted on three buttons. Judge: a press is a hit if |press time - note time| <= hitWindowMs (default 60, edges inclusive), else it is not a hit; each note can be hit once; the earliest eligible unplayed note on that button takes priority. A note becomes a miss when its window closes. Phrases are two bars per part. A clean phrase (all notes hit, no extra presses) captures the part: it then keeps playing its written notes in time on its own. An extra press = a press on the selected part during that part's active phrase that matches no eligible note. A miss or extra press breaks that phrase and the streak, fades that part down, and leaves the backing and other captured parts untouched and in time. A broken part stays silent until the next phrase boundary, where the player can try again. Router: each press goes to the part selected at the press timestamp; a switch changes the target immediately even while the view is still turning; a press timestamped before a switch stays on the original part. Section marker at bar 1: drums and bass reset to not-captured exactly on that downbeat; the backing pulse stays at full level; all parts share one continuous timeline across loop repeats. The loop repeats with identical notes each pass.\n2. Input layer: keyboard J/K/L = lanes 1/2/3, A or Left / D or Right = switch part left/right, Space = restart at section. Gamepad (standard mapping): lane 1 = L1 or West face, lane 2 = R1 or North face, lane 3 = R2 above a configurable threshold or East face; D-pad left/right switch; Start/Options restarts. Use event/gamepad timestamps and a fast poll timer independent of requestAnimationFrame; convert to song time via the AudioContext clock plus a calibration offset. Frame rate must never change a judgement.\n3. Audio (Web Audio): per-part gain nodes; fades are scheduled gain ramps (fadeMs, configurable), never instant steps, so no clicks. A break starts the fade at the moment it is decided.\n4. View: bare wireframe. Three lanes for the selected part, parts arranged on a loop that turns when switching (turn speed configurable), visible beat marker, note look-ahead configurable. No scoring display, power-ups or visual polish.\n5. Calibration screen: tap along to a click to measure the combined audio+input offset; allow manual nudge; store it locally.\n6. Press log: each press records song time (ms), button, selected part, timing error (ms) and result; downloadable as CSV from the page.\n7. One tuning config file (hitWindowMs, triggerThreshold, turnSpeed, lookAheadMs, fadeMs, offsetMs). No A/B UI in this milestone.\n8. README: how to run on a Mac (node play.mjs, open in Chrome, wired headphones, connect controller, calibrate first), the controls, and a plain description of the rules above. Keep existing policy tests passing.\n\nAcceptance criteria (each needs a node --test test unless marked):\n- Replay determinism: one timestamped input script containing 20 drum-to-bass handoffs replayed at 60 fps, at 120 fps, and with a simulated 250 ms render stall spanning a downbeat yields identical hit decisions, part assignments and phrase outcomes in all three.\n- 200 ms gap: last drum hit on the \"and\" of four, switch, bass downbeat 200 ms later: both hit, and the captured drums keep playing.\n- 40 ms stress: switch 40 ms before the bass downbeat while the view is still turning: the downbeat press is judged on bass.\n- A press timestamped 1 ms before a switch stays on the original part.\n- Boundaries: for early and late edges, exactly hitWindowMs is a hit and hitWindowMs + 1 ms is not.\n- Priority: with two eligible notes on one button, the earlier unplayed note is taken; no note is hit twice.\n- Missing the second-to-last bass note breaks the bass phrase only; an extra press instead also breaks bass only; drums and backing stay captured and in time in both cases.\n- A break schedules a gain ramp (not a step) starting at the decision time.\n- Section reset returns designated parts to starting levels exactly at the marked downbeat.\n- Every press produces one complete log row.\n- Inspection: `node play.mjs` serves the app with no install step; the page loads in a browser without console errors and shows the calibration screen and the wireframe view (browser QA).\n- Listening and controller feel are checked by the owner after merge and are not part of QA.\n\nConstraints: change only src/**, tests/**, index.html, play.mjs, package.json (no dependencies), README.md. No credentials, private notes, deploys or merges. Steps: plan, independent review, revised plan, build, draft PR, QA, CI, sandbox teardown, ready-for-owner handoff.\nBudget: one small Boat VM total for the entire run. Do not bake or create a replacement, and reuse the same sandbox for all QA fixes. Do not touch any other existing sandbox. If a create result is uncertain, check the list instead of retrying the create. If a second VM would be needed, stop and report that to the owner. Verify teardown.",
+      "depends_on": [],
+      "migration": false,
+      "allowlist": [
+        "src/**",
+        "tests/**",
+        "index.html",
+        "play.mjs",
+        "package.json",
+        "README.md"
+      ],
+      "needs_human": false,
+      "independent": false,
+      "status": "launching"
     }
   ]
 }
