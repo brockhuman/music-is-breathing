@@ -8,31 +8,61 @@
   <link rel="stylesheet" href="src/styles.css">
 </head>
 <body>
-  <main>
-    <section id="calibration" aria-labelledby="calibration-title">
-      <h1 id="calibration-title">Calibrate</h1>
-      <p>Wear wired headphones. Press <strong>Start clicks</strong>, then tap J, K, L or any lane button with each of the 8 clicks.</p>
-      <p>
-        <button type="button" data-cal-start>Start clicks</button>
-        <span data-cal-status role="status"></span>
-      </p>
-      <p>
-        Offset <output data-cal-offset>0</output> ms
-        <button type="button" data-cal-nudge="-5">−5 ms</button>
-        <button type="button" data-cal-nudge="5">+5 ms</button>
-      </p>
-    </section>
+  <canvas id="c" aria-label="Four highways of light, one per part, with notes rushing toward you"></canvas>
 
-    <section id="game" aria-label="Game">
-      <p>
-        <button type="button" id="play">Play</button>
-        <button type="button" id="download">Download press log (CSV)</button>
-      </p>
-      <canvas id="view" width="640" height="640" aria-label="Wireframe loop view"></canvas>
-      <p id="status" role="status">Press Play to start.</p>
-      <p class="keys">J K L lanes · A / D or ← / → switch part · Space restart</p>
-    </section>
-  </main>
+  <div class="hud" id="hud" hidden>
+    <div class="l"><div class="big" id="score">0</div><div class="small" id="acc">Ready</div></div>
+    <div class="sec"><b id="secName">Inhale</b><div class="bar"><i id="secBar"></i></div><div class="small" id="secSub">Section 1 of 4</div></div>
+    <div class="r"><div class="big" id="mult">×1</div><div class="small" id="streak">Streak 0</div></div>
+  </div>
+
+  <div class="ov on" id="title"><div class="card">
+    <h1>Music Is Breathing</h1>
+    <p>Four instruments stand around you. Play a phrase cleanly and that part comes alive and plays itself. Then turn, catch the next one, and build the whole song.</p>
+    <button type="button" class="go" id="play">Play</button>
+    <div class="keys"><kbd>J</kbd> <kbd>K</kbd> <kbd>L</kbd> hit &nbsp;·&nbsp; <kbd>A</kbd> <kbd>D</kbd> or <kbd>←</kbd> <kbd>→</kbd> turn &nbsp;·&nbsp; <kbd>Esc</kbd> pause &nbsp;·&nbsp; <kbd>Space</kbd> restart<br>Controller: <kbd>L1</kbd> <kbd>R1</kbd> <kbd>R2</kbd> hit &nbsp;·&nbsp; D-pad turn &nbsp;·&nbsp; <kbd>Start</kbd> pause &nbsp;·&nbsp; any button to start</div>
+    <div class="row"><button type="button" id="setT">Settings</button></div>
+  </div></div>
+
+  <div class="ov" id="pause"><div class="card">
+    <h2>Paused</h2>
+    <div class="row"><button type="button" class="go" id="resume">Resume</button></div>
+    <div class="row"><button type="button" id="restart">Restart song</button><button type="button" id="setP">Settings</button><button type="button" id="quit">Title</button></div>
+    <div class="row"><button type="button" id="csvP">Download press log (CSV)</button></div>
+  </div></div>
+
+  <div class="ov" id="results"><div class="card">
+    <h2 id="resTitle">Song complete</h2>
+    <div class="stats">
+      <div><b id="rScore">0</b><span>Score</span></div>
+      <div><b id="rCaps">0</b><span>Parts captured</span></div>
+      <div><b id="rAcc">0%</b><span>Notes hit</span></div>
+      <div><b id="rBest">0</b><span>Best streak</span></div>
+    </div>
+    <div class="row"><button type="button" class="go" id="again">Play again</button><button type="button" id="toTitle">Title</button></div>
+    <div class="row"><button type="button" id="csvR">Download press log (CSV)</button></div>
+  </div></div>
+
+  <div class="ov" id="settings"><div class="card">
+    <h2>Settings</h2>
+    <label for="off">Audio offset <output id="offV">0 ms</output></label>
+    <input type="range" id="off" min="-150" max="150" step="1" value="0">
+    <p class="hint">Only needed if hits feel late or early. Wireless headphones often need 100 ms or more.</p>
+    <div class="row start"><button type="button" id="tap">Tap test</button></div>
+    <p class="hint" id="tapMsg">Tap J along with 8 clicks and the offset sets itself.</p>
+    <label for="spd">Note speed <output id="spdV">5</output></label>
+    <input type="range" id="spd" min="1" max="9" step="1" value="5">
+    <label class="check"><input type="checkbox" id="auto"> Turn to the next part after a capture</label>
+    <label for="win">Timing window <output id="winV"></output></label>
+    <select id="win">
+      <option value="120">Relaxed (±120 ms)</option><option value="100">Normal (±100 ms)</option><option value="60">Tight (±60 ms)</option>
+    </select>
+    <p class="hint">Timing window and auto-turn changes apply from the next song start.</p>
+    <label for="vol">Volume <output id="volV">80%</output></label>
+    <input type="range" id="vol" min="0" max="1" step="0.05" value="0.8">
+    <div class="row"><button type="button" class="go" id="closeSet">Done</button></div>
+  </div></div>
+
   <script type="module" src="src/main.js"></script>
 </body>
 </html>

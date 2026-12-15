@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { phraseNotes } from '../src/engine/chart.js'
+import { HIT_WINDOW_PRESETS } from '../src/config.js'
+import { PHRASE_MS, SECTION_MS, SONG_MS, phraseNotes } from '../src/engine/chart.js'
 import { createEngine } from '../src/engine/engine.js'
 import { PRESS_LOG_COLUMNS, pressLogToCsv } from '../src/engine/pressLog.js'
 
 const press = (timeMs, lane) => ({ type: 'press', timeMs, lane })
-const switchTo = (timeMs, direction = 1) => ({ type: 'switch', timeMs, direction })
+const turn = (timeMs, direction = 1) => ({ type: 'turn', timeMs, direction })
 
 function pressAll(engine, notes, shiftMs = 0) {
   for (const note of notes) engine.input(press(note.timeMs + shiftMs, note.lane))
@@ -13,232 +14,271 @@ function pressAll(engine, notes, shiftMs = 0) {
 
 const find = (engine, type, part) => engine.events.filter((e) => e.type === type && (part === undefined || e.part === part))
 
-/** Drums phrase 0 played in full, switch at 3100, bass downbeat at 3200: the basic handoff. */
-function handoff() {
-  const engine = createEngine()
-  pressAll(engine, phraseNotes('drums', 0))
-  engine.input(switchTo(3100))
-  engine.input(press(3200, 1))
-  return engine
-}
+// Drums phrase 0 (Inhale): kick 0, snare 500, kick 1000, snare 1500, ... snare 3500.
+const DRUMS_0 = phraseNotes('drums', 0)
 
-test('a press within 60 ms of a note is a hit and 61 ms is not, on both edges', () => {
-  const notes = phraseNotes('drums', 0)
-  const target = notes[3]
-  for (const [offsetMs, expected] of [[-60, 'hit'], [60, 'hit'], [-61, 'extra'], [61, 'broken']]) {
-    const engine = createEngine()
-    pressAll(engine, notes.slice(0, 3))
-    engine.input(press(target.timeMs + offsetMs, target.lane))
-    engine.advance(target.timeMs + 100)
-    const row = engine.pressLog.at(-1)
-    assert.equal(row.result, expected, 'offset ' + offsetMs)
-    if (expected === 'hit') assert.equal(row.timingErrorMs, offsetMs)
+test('window edges are inclusive for every timing preset', () => {
+  const target = DRUMS_0[3]
+  for (const windowMs of Object.values(HIT_WINDOW_PRESETS)) {
+    for (const [offsetMs, expected] of [[-windowMs, 'hit'], [windowMs, 'hit'], [-windowMs - 1, 'extra'], [windowMs + 1, 'extra']]) {
+      const engine = createEngine({ hitWindowMs: windowMs })
+      pressAll(engine, DRUMS_0.slice(0, 3))
+      engine.input(press(target.timeMs + offsetMs, target.lane))
+      engine.advance(target.timeMs + 200)
+      const row = engine.pressLog.at(-1)
+      assert.equal(row.result, expected, windowMs + ' ms window, offset ' + offsetMs)
+      if (expected === 'hit') assert.equal(row.timingErrorMs, offsetMs)
+    }
+    // Unplayed, the note is missed the moment its window closes.
+    const late = createEngine({ hitWindowMs: windowMs })
+    pressAll(late, DRUMS_0.slice(0, 3))
+    late.advance(target.timeMs + 200)
+    assert.deepEqual(find(late, 'break', 'drums').map((e) => [e.atMs, e.reason]), [[target.timeMs + windowMs, 'miss']])
   }
-  // At +61 ms the note had already missed when its window closed at +60 ms.
-  const late = createEngine()
-  pressAll(late, notes.slice(0, 3))
-  late.advance(target.timeMs + 100)
-  assert.deepEqual(find(late, 'break', 'drums').map((e) => [e.atMs, e.reason]), [[target.timeMs + 60, 'miss']])
 })
 
-test('the earliest unplayed note on that button wins and no note is hit twice', () => {
-  const engine = createEngine({ hitWindowMs: 150 })
-  engine.input(switchTo(0)) // leave drums unjudged until just before two close snare notes
-  engine.input(switchTo(11650))
-  for (let i = 0; i < 3; i++) engine.input(press(11700, 2))
-  engine.advance(12000)
-  const rows = engine.pressLog.filter((row) => row.part === 'drums')
-  assert.deepEqual(rows.map((row) => [row.result, row.timingErrorMs]), [['hit', 100], ['hit', -100], ['extra', null]])
+test('a clean phrase captures the part at its last hit and it plays until the section ends', () => {
+  const engine = createEngine({ autoTurn: false })
+  const last = DRUMS_0.at(-1)
+  pressAll(engine, DRUMS_0.slice(0, -1))
+  engine.input(press(last.timeMs - 20, last.lane)) // the last note, 20 ms early
+  engine.advance(last.timeMs - 19)
+  assert.deepEqual(find(engine, 'capture').map((e) => [e.part, e.atMs]), [['drums', last.timeMs - 20]])
+  assert.equal(engine.state.parts.drums.status, 'captured')
+  assert.equal(engine.isCapturedAt('drums', last.timeMs - 21), false)
+  assert.equal(engine.isCapturedAt('drums', last.timeMs - 20), true)
+  assert.equal(engine.isCapturedAt('drums', SECTION_MS - 1), true)
+  assert.equal(engine.isCapturedAt('drums', SECTION_MS), false)
+  assert.equal(engine.isCapturedAt('bass', last.timeMs), false)
 
-  const twice = createEngine()
-  twice.input(press(0, 1))
-  twice.input(press(10, 1))
-  twice.advance(100)
-  assert.deepEqual(twice.pressLog.map((row) => row.result), ['hit', 'extra'])
-})
-
-test('a switch changes the target immediately and a press 1 ms earlier stays on the old part', () => {
-  const early = createEngine()
-  early.input(switchTo(3100))
-  early.input(press(3160, 1))
-  early.advance(3300)
-  assert.deepEqual(early.pressLog[0], { songTimeMs: 3160, button: 1, part: 'bass', timingErrorMs: -40, result: 'hit' })
-
-  const before = createEngine()
-  const drums = phraseNotes('drums', 0)
-  pressAll(before, drums.slice(0, -1))
-  before.input(switchTo(3000)) // arrives first, but sorts after the press below
-  before.input(press(2999, drums.at(-1).lane))
-  before.advance(3100)
-  assert.deepEqual(before.pressLog.at(-1), { songTimeMs: 2999, button: 3, part: 'drums', timingErrorMs: -1, result: 'hit' })
-
-  const tie = createEngine()
-  tie.input(press(3160, 1))
-  tie.input(switchTo(3160)) // same millisecond: switch is applied before press
-  tie.advance(3300)
-  assert.equal(tie.pressLog[0].part, 'bass')
-  assert.equal(tie.pressLog[0].result, 'hit')
-})
-
-test('the 200 ms handoff hits both parts and the drums keep playing once captured', () => {
-  const engine = handoff()
-  engine.advance(3300)
-  assert.deepEqual(engine.pressLog.slice(-2).map((row) => [row.part, row.result]), [['drums', 'hit'], ['bass', 'hit']])
-  assert.deepEqual(find(engine, 'capture').map((e) => [e.part, e.atMs]), [['drums', 3200]])
-  assert.equal(engine.partStatus('drums'), 'captured')
-  assert.equal(engine.isCapturedAt('drums', 3400), true)
-  assert.equal(engine.streak, phraseNotes('drums', 0).length + 1)
-
-  pressAll(engine, phraseNotes('bass', 1).slice(1))
-  engine.input(press(6500, 2)) // on captured bass after its capture: logged, harmless
-  engine.advance(6600)
-  assert.deepEqual(find(engine, 'capture').map((e) => [e.part, e.atMs]), [['drums', 3200], ['bass', 6400]])
+  engine.input(press(4000, 1)) // presses on a live part are logged and change nothing
+  engine.advance(SECTION_MS - 1)
   assert.equal(engine.pressLog.at(-1).result, 'captured')
-  assert.equal(find(engine, 'break').length, 0)
+  assert.equal(engine.isCapturedAt('drums', SECTION_MS - 1), true)
+  engine.advance(SECTION_MS + 1)
+  assert.equal(engine.state.parts.drums.status, 'idle')
+  assert.equal(engine.isCapturedAt('drums', SECTION_MS + 100), false)
 })
 
-test('capture is decided at the boundary, even after switching away from a finished phrase', () => {
-  const engine = createEngine()
-  pressAll(engine, phraseNotes('drums', 0))
-  engine.input(switchTo(3050))
-  engine.advance(3199)
-  assert.equal(engine.partStatus('drums'), 'active') // a hit makes the phrase active
-  assert.equal(engine.isCapturedAt('drums', 3199), false)
-  assert.equal(engine.isCapturedAt('drums', 3200), true) // the scheduler can look ahead
-  engine.advance(3201)
-  assert.equal(engine.partStatus('drums'), 'captured')
-})
-
-test('unselected parts are never judged and a phrase missing notes is simply not captured', () => {
-  const engine = createEngine()
-  pressAll(engine, phraseNotes('drums', 0).filter((note) => note.timeMs < 900))
-  engine.input(switchTo(900)) // drums are left mid-phrase; bass is joined after two notes
-  pressAll(engine, phraseNotes('bass', 0).filter((note) => note.timeMs > 900))
-  engine.advance(3250)
-  assert.deepEqual(find(engine, 'break'), [])
+test('a miss costs the phrase but the part stays live and the next clean phrase captures', () => {
+  const engine = createEngine({ autoTurn: false })
+  pressAll(engine, DRUMS_0.filter((_, i) => i !== 2)) // skip the kick at 1000
+  engine.advance(PHRASE_MS)
+  assert.deepEqual(find(engine, 'break').map((e) => [e.part, e.atMs, e.reason]), [['drums', 1100, 'miss']])
+  assert.equal(engine.state.parts.drums.status, 'idle')
+  assert.equal(engine.state.parts.drums.lostPhrase, 0)
+  assert.deepEqual(engine.pressLog.map((row) => row.result), Array(DRUMS_0.length - 1).fill('hit'), 'later notes still hit')
+  assert.equal(engine.state.streak, DRUMS_0.length - 3)
+  assert.equal(engine.state.misses, 1)
   assert.deepEqual(find(engine, 'capture'), [])
-  assert.equal(engine.partStatus('drums'), 'idle')
+
+  pressAll(engine, phraseNotes('drums', 1))
+  engine.advance(2 * PHRASE_MS)
+  assert.deepEqual(find(engine, 'capture').map((e) => [e.part, e.atMs]), [['drums', phraseNotes('drums', 1).at(-1).timeMs]])
 })
 
-test('a missed second-to-last bass note breaks bass only and it recovers at the next boundary', () => {
-  const engine = handoff()
-  const bass = phraseNotes('bass', 1)
-  const missed = bass.at(-2)
-  pressAll(engine, bass.slice(1, -2))
-  pressAll(engine, bass.slice(-1)) // the last note is pressed while broken
-  engine.advance(6100)
-  const decisionMs = missed.timeMs + 60
-  assert.deepEqual(find(engine, 'break').map((e) => [e.part, e.atMs, e.reason]), [['bass', decisionMs, 'miss']])
-  assert.deepEqual(find(engine, 'gainRamp').map((e) => [e.part, e.atMs, e.to, e.durationMs]), [
-    ['bass', decisionMs, 0, 80],
-    ['bass', 6400, 1, 80],
-  ])
-  assert.equal(engine.streak, 0)
-  assert.equal(engine.partStatus('bass'), 'broken')
-  assert.equal(engine.partStatus('drums'), 'captured')
-  assert.equal(engine.isCapturedAt('drums', 6000), true)
-  assert.equal(engine.pressLog.at(-1).result, 'broken')
-
-  engine.advance(6500)
-  assert.deepEqual(find(engine, 'recover').map((e) => [e.part, e.atMs]), [['bass', 6400]])
-  assert.equal(engine.partStatus('bass'), 'active')
-  assert.equal(engine.partStatus('drums'), 'captured')
-})
-
-test('an extra press breaks only the selected part at the moment of the press', () => {
-  const engine = handoff()
-  engine.input(press(3400, 2))
-  engine.advance(3500)
-  assert.deepEqual(engine.pressLog.at(-1), { songTimeMs: 3400, button: 2, part: 'bass', timingErrorMs: null, result: 'extra' })
-  assert.deepEqual(find(engine, 'gainRamp').map((e) => [e.part, e.atMs, e.to]), [['bass', 3400, 0], ['bass', 6400, 1]])
-  assert.equal(engine.partStatus('drums'), 'captured')
-  assert.equal(engine.streak, 0)
-})
-
-test('bar 1 of each loop pass resets drums and bass to idle at starting level', () => {
-  const engine = createEngine()
+test('an off-window press resets streak and multiplier and loses the phrase', () => {
+  const engine = createEngine({ autoTurn: false })
   pressAll(engine, phraseNotes('drums', 0))
-  engine.input(switchTo(3100)) // then never play bass: it breaks and recovers each phrase
-  engine.advance(12700)
-  assert.equal(engine.isCapturedAt('drums', 12799), true)
-  assert.equal(engine.isCapturedAt('drums', 12800), false)
-  const lastRestore = find(engine, 'gainRamp', 'bass').at(-1)
-  assert.deepEqual([lastRestore.atMs, lastRestore.to], [12800, 1])
-
-  engine.advance(12900)
-  assert.deepEqual(find(engine, 'reset').map((e) => e.atMs), [12800])
-  assert.equal(engine.partStatus('drums'), 'idle')
-  assert.equal(engine.partStatus('bass'), 'active')
-  assert.equal(find(engine, 'gainRamp', 'drums').length, 0)
+  engine.input(turn(3900))
+  pressAll(engine, phraseNotes('bass', 1).slice(0, 2))
+  engine.advance(5100)
+  assert.equal(engine.state.multiplier, 2)
+  assert.equal(engine.state.streak, DRUMS_0.length + 2)
+  engine.input(press(5200, 3)) // nothing near
+  pressAll(engine, phraseNotes('bass', 1).slice(2))
+  engine.advance(2 * PHRASE_MS)
+  assert.deepEqual(find(engine, 'break').map((e) => [e.part, e.atMs, e.reason, e.near]), [['bass', 5200, 'extra', null]])
+  assert.equal(engine.state.multiplier, 1)
+  assert.equal(engine.state.bestStreak, DRUMS_0.length + 2)
+  assert.equal(find(engine, 'capture', 'bass').length, 0)
+  assert.equal(engine.state.parts.bass.status, 'idle')
 })
 
-test('restart resets parts, clears the streak, and starts bar 1 one bar later', () => {
-  const run = (lateDelivery) => {
-    const engine = createEngine()
-    pressAll(engine, phraseNotes('drums', 0))
-    engine.input(switchTo(3100))
-    engine.input(press(3400, 2)) // bass breaks
-    engine.advance(lateDelivery ? 4500 : 3900)
-    engine.input({ type: 'restart', timeMs: 4000 })
-    engine.advance(4100)
-    engine.input(press(5600, 1)) // bass downbeat of the new section
-    engine.advance(5700)
-    return engine
-  }
-  const engine = run(false)
-  assert.equal(engine.originMs, 5600)
-  assert.equal(engine.partStatus('drums'), 'idle')
-  assert.equal(engine.isCapturedAt('drums', 4100), false)
-  assert.deepEqual(find(engine, 'restart').map((e) => [e.atMs, e.originMs]), [[4000, 5600]])
-  assert.deepEqual(find(engine, 'gainRamp', 'bass').at(-1), { type: 'gainRamp', part: 'bass', atMs: 4000, to: 1, durationMs: 80 })
-  assert.deepEqual(engine.pressLog.at(-1), { songTimeMs: 5600, button: 1, part: 'bass', timingErrorMs: 0, result: 'hit' })
-  assert.equal(engine.streak, 1)
+test('an off-window press spends the nearest note only when it is on the same lane', () => {
+  // The snare at 500 is 150 ms from a press at 350, the kick at 0 is 350 ms away.
+  const sameLane = createEngine({ autoTurn: false })
+  sameLane.input(press(0, 1))
+  sameLane.input(press(350, 2))
+  sameLane.advance(900)
+  assert.deepEqual(find(sameLane, 'break').map((e) => [e.atMs, e.reason, e.near]), [[350, 'extra', { deltaMs: -150, lane: 2 }]])
+  assert.deepEqual(Object.keys(sameLane.state.spentNotes), [String(DRUMS_0[1].id)])
 
-  const late = run(true)
-  assert.deepEqual(late.events, engine.events)
-  assert.deepEqual(late.pressLog, engine.pressLog)
-})
-
-test('a late switch and press are judged at their timestamps, not on arrival', () => {
-  const engine = createEngine()
-  pressAll(engine, phraseNotes('drums', 0))
-  engine.advance(3400)
-  engine.input(press(3200, 1))
-  engine.input(switchTo(3100))
-  assert.deepEqual(engine.pressLog.at(-1), { songTimeMs: 3200, button: 1, part: 'bass', timingErrorMs: 0, result: 'hit' })
-  assert.equal(engine.clockMs, 3400)
-})
-
-test('a held-back press undoes a provisional miss and the audio gets a correcting ramp', () => {
-  const engine = createEngine()
-  engine.input(switchTo(3100))
-  engine.advance(3400)
-  assert.deepEqual(engine.drainEvents().filter((e) => e.part === 'bass').map((e) => [e.type, e.atMs, e.to]), [
-    ['break', 3260, undefined],
-    ['gainRamp', 3260, 0],
-    ['gainRamp', 6400, 1],
+  // Aimed with the wrong button: the nearest note is on lane 2, so nothing is spent
+  // and that note is still missed when its window closes.
+  const otherLane = createEngine({ autoTurn: false })
+  otherLane.input(press(0, 1))
+  otherLane.input(press(350, 1))
+  otherLane.advance(900)
+  assert.deepEqual(find(otherLane, 'break').map((e) => [e.atMs, e.reason, e.near]), [
+    [350, 'extra', { deltaMs: -150, lane: 2 }],
+    [600, 'miss', null],
   ])
-  engine.input(press(3210, 1))
+  assert.deepEqual(otherLane.state.spentNotes, {})
+
+  // A closer note on another lane wins over a farther one on the pressed lane.
+  // Breathe bass: root 96000, root 96250, octave 96500. Lane 3 at 96340 is aimed between them.
+  const closer = createEngine({ autoTurn: false, selected: 'bass' })
+  closer.advance(3 * SECTION_MS)
+  closer.input(press(96000, 1))
+  closer.input(press(96340, 3))
+  closer.advance(96700)
+  assert.deepEqual(find(closer, 'break').slice(-3).map((e) => [e.atMs, e.reason, e.near]), [
+    [96340, 'extra', { deltaMs: 90, lane: 1 }],
+    [96350, 'miss', null],
+    [96600, 'miss', null],
+  ])
+  assert.deepEqual(closer.state.spentNotes, {})
+})
+
+test('turns take effect at once and notes already passing are not held against you', () => {
+  const engine = createEngine({ autoTurn: false })
+  engine.input(press(0, 1))
+  engine.input(turn(1940)) // bass root at 2000 opens at 1900, before the turn
+  engine.advance(2500)
+  assert.equal(engine.selected, 'bass')
   assert.deepEqual(find(engine, 'break', 'bass'), [])
-  assert.deepEqual(engine.drainEvents().map((e) => [e.type, e.part, e.atMs, e.to]), [
-    ['hit', 'bass', 3210, undefined],
-    ['gainRamp', 'bass', 3400, 1],
+  assert.deepEqual(find(engine, 'turn').map((e) => [e.atMs, e.direction, e.to, e.auto]), [[1940, 1, 'bass', false]])
+
+  const tie = createEngine({ autoTurn: false })
+  tie.input(press(2000, 1))
+  tie.input(turn(2000)) // same millisecond: the turn is applied before the press
+  tie.advance(2100)
+  assert.deepEqual(tie.pressLog[0], { songTimeMs: 2000, button: 1, part: 'bass', timingErrorMs: 0, result: 'hit' })
+
+  const left = createEngine({ autoTurn: false })
+  left.input(turn(10, -1))
+  left.input(turn(20, -1))
+  left.advance(30)
+  assert.equal(left.selected, 'keys')
+})
+
+test('auto-turn picks the nearest part not yet alive: right, then left, then behind', () => {
+  const engine = createEngine({ selected: 'bass' })
+  pressAll(engine, phraseNotes('bass', 0)) // captured at 3500, turns right to keys
+  engine.input(turn(3950)) // keys -> lead
+  pressAll(engine, phraseNotes('lead', 1)) // captured at 7000, right is drums
+  pressAll(engine, phraseNotes('drums', 2)) // right bass and left lead are alive: turn to keys behind
+  pressAll(engine, phraseNotes('keys', 3))
+  engine.advance(4 * PHRASE_MS)
+  assert.deepEqual(find(engine, 'turn').map((e) => [e.atMs, e.direction, e.to, e.auto]), [
+    [3500, 1, 'keys', true],
+    [3950, 1, 'lead', false],
+    [7000, 1, 'drums', true],
+    [11500, 2, 'keys', true],
   ])
+  assert.deepEqual(find(engine, 'full').map((e) => e.atMs), [15000])
+  assert.equal(engine.state.fullBands, 1)
+  assert.equal(engine.state.captures, 4)
+
+  const toLeft = createEngine()
+  pressAll(toLeft, DRUMS_0) // drums alive at 3500, turns right to bass
+  toLeft.input(turn(3950, -1))
+  toLeft.input(turn(3951, -1))
+  pressAll(toLeft, phraseNotes('lead', 1)) // right is drums, alive: turn left to keys
+  toLeft.advance(2 * PHRASE_MS)
+  assert.deepEqual(find(toLeft, 'turn').map((e) => [e.atMs, e.direction, e.to]), [
+    [3500, 1, 'bass'], [3950, -1, 'drums'], [3951, -1, 'lead'], [7000, -1, 'keys'],
+  ])
+})
+
+test('manual turns are ignored for 400 ms after an auto-turn and auto-turn can be off', () => {
+  const engine = createEngine()
+  pressAll(engine, DRUMS_0)
+  engine.input(turn(3500 + 399))
+  engine.input(turn(3500 + 400))
+  engine.advance(4000)
+  assert.deepEqual(find(engine, 'turn').map((e) => [e.atMs, e.to, e.auto]), [[3500, 'bass', true], [3900, 'keys', false]])
+
+  const off = createEngine({ autoTurn: false })
+  pressAll(off, DRUMS_0)
+  off.advance(4000)
+  assert.equal(off.selected, 'drums')
+  assert.deepEqual(find(off, 'turn'), [])
+})
+
+test('scoring: hit points times the multiplier, capture bonus per phrase note, and the full band', () => {
+  const engine = createEngine({ autoTurn: false })
+  pressAll(engine, DRUMS_0.slice(0, -1))
+  engine.advance(3400)
+  assert.equal(engine.state.score, 7 * 10)
+  engine.input(press(3500 + 26, 2)) // last note, 26 ms late: not perfect, then captured
+  engine.advance(3600)
+  assert.equal(engine.state.multiplier, 2)
+  assert.equal(engine.state.score, 7 * 10 + 6 + 25 * DRUMS_0.length * 2)
+  engine.input(turn(3900))
+  pressAll(engine, phraseNotes('bass', 1), 25) // 25 ms late still scores as perfect
+  engine.advance(2 * PHRASE_MS)
+  const bass = phraseNotes('bass', 1).length
+  assert.equal(engine.state.multiplier, 3)
+  assert.equal(engine.state.score, 7 * 10 + 6 + 25 * DRUMS_0.length * 2 + bass * 10 * 2 + 25 * bass * 3)
+  assert.equal(engine.state.hits, DRUMS_0.length + bass)
+
+  // The multiplier stops at 4, and all four parts alive adds 1000.
+  const band = createEngine()
+  for (const [k, part] of ['drums', 'bass', 'keys', 'lead'].entries()) pressAll(band, phraseNotes(part, k))
+  band.advance(4 * PHRASE_MS)
+  assert.equal(band.state.multiplier, 4)
+  const capturePoints = ['drums', 'bass', 'keys', 'lead'].reduce((sum, part, k) => sum + 25 * phraseNotes(part, k).length * Math.min(4, k + 2), 0)
+  const hitPoints = ['drums', 'bass', 'keys', 'lead'].reduce((sum, part, k) => sum + 10 * phraseNotes(part, k).length * (k + 1), 0)
+  assert.equal(band.state.score, hitPoints + capturePoints + 1000)
+})
+
+test('every section start resets all four parts and the last phrase ends the song', () => {
+  const engine = createEngine()
+  for (const [k, part] of ['drums', 'bass', 'keys', 'lead'].entries()) pressAll(engine, phraseNotes(part, k))
+  engine.advance(SECTION_MS - 1)
+  assert.ok(Object.values(engine.state.parts).every((p) => p.status === 'captured'))
+  engine.advance(SECTION_MS + 1)
+  assert.ok(Object.values(engine.state.parts).every((p) => p.status === 'idle' && p.availableFromMs === SECTION_MS))
+  engine.advance(SONG_MS + 1)
+  assert.deepEqual(find(engine, 'reset').map((e) => [e.atMs, e.section, e.full]), [
+    [SECTION_MS, 1, true], [2 * SECTION_MS, 2, false], [3 * SECTION_MS, 3, false], [SONG_MS, 4, false],
+  ])
+  assert.deepEqual(find(engine, 'done').map((e) => e.atMs), [SONG_MS])
+  assert.equal(engine.state.done, true)
+  engine.input(press(SONG_MS + 2, 1)) // nothing after the end is judged
+  engine.advance(SONG_MS + 10)
+  assert.equal(engine.events.at(-1).type, 'done')
+})
+
+test('an early hit on a section downbeat still counts toward the first phrase', () => {
+  const engine = createEngine({ autoTurn: false })
+  engine.advance(SECTION_MS - 100)
+  const notes = phraseNotes('drums', 8)
+  engine.input(press(notes[0].timeMs - 40, notes[0].lane)) // 40 ms before the section starts
+  pressAll(engine, notes.slice(1))
+  engine.advance(SECTION_MS + PHRASE_MS)
+  assert.deepEqual(find(engine, 'capture').map((e) => [e.part, e.atMs]), [['drums', notes.at(-1).timeMs]])
+})
+
+test('a late press is judged at its timestamp and undoes a provisional miss', () => {
+  const engine = createEngine({ autoTurn: false })
+  engine.input(press(0, 1))
+  engine.advance(700)
+  assert.deepEqual(engine.drainEvents().map((e) => [e.type, e.atMs]), [['hit', 0], ['break', 600]])
+  engine.input(press(510, 2)) // arrives after its note's window closed
+  assert.deepEqual(find(engine, 'break'), [])
+  assert.deepEqual(engine.drainEvents().map((e) => [e.type, e.atMs, e.errorMs]), [['hit', 510, 10]])
   assert.deepEqual(engine.drainEvents(), [])
+  assert.equal(engine.clockMs, 700)
 })
 
 test('every press produces one complete log row and the log exports as CSV', () => {
-  const engine = handoff()
-  engine.input(press(3400, 2))
-  engine.input(press(3500, 3))
-  engine.advance(3600)
+  const engine = createEngine({ autoTurn: false })
+  pressAll(engine, DRUMS_0)
+  engine.input(press(3600, 2))
+  engine.input(turn(3900))
+  engine.input(press(4100, 3))
+  engine.advance(4200)
+  assert.equal(engine.pressLog.length, DRUMS_0.length + 2)
   for (const row of engine.pressLog) assert.deepEqual(Object.keys(row), PRESS_LOG_COLUMNS)
-  const csv = pressLogToCsv(engine.pressLog)
-  const lines = csv.trimEnd().split('\n')
+  const lines = pressLogToCsv(engine.pressLog).trimEnd().split('\n')
   assert.equal(lines[0], 'songTimeMs,button,part,timingErrorMs,result')
   assert.equal(lines.length, engine.pressLog.length + 1)
-  assert.equal(lines.at(-2), '3400,2,bass,,extra')
-  assert.equal(lines.at(-1), '3500,3,bass,,broken')
+  assert.equal(lines[1], '0,1,drums,0,hit')
+  assert.equal(lines.at(-2), '3600,2,drums,,captured')
+  assert.equal(lines.at(-1), '4100,3,bass,,extra')
   assert.equal(pressLogToCsv([{ songTimeMs: 1.23456, button: 1, part: 'a,"b"', timingErrorMs: -0.5, result: 'hit' }]),
     'songTimeMs,button,part,timingErrorMs,result\n1.235,1,"a,""b""",-0.5,hit\n')
 })
