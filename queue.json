@@ -49,7 +49,8 @@
       ],
       "needs_human": false,
       "independent": false,
-      "status": "launching"
+      "status": "running",
+      "runId": "fb4df9da0a889180858455fe202dfc9c"
     }
   ]
 }
