@@ -1,32 +1,49 @@
 // The timing engine. It has no DOM and no audio: it reads timestamped inputs,
-// judges them against the chart, and emits events for the audio and view.
+// judges them against the chart, keeps score, and emits events for the audio
+// and the view.
 //
 // All times are song milliseconds. The engine state is a pure function of the
 // input log and the clock: inputs are kept sorted by (timeMs, type, arrival),
 // and an input that arrives after the clock has passed its timestamp rolls the
-// engine back to the last phrase checkpoint and replays forward. How often
-// advance() is called therefore never changes a decision.
+// engine back to the last phrase checkpoint and replays forward. Every mutable
+// value lives in one state object that checkpoints copy with structuredClone,
+// so how often advance() is called never changes a decision.
 
 import { config } from '../config.js'
-import { BAR_MS, PHRASE_MS, PHRASES_PER_LOOP, LOOP_MS, PLAYABLE_PARTS, notesBetween, phraseNotes } from './chart.js'
+import { PHRASE_COUNT, PHRASE_MS, PHRASES_PER_SECTION, PLAYABLE_PARTS, SECTION_MS, notesBetween, partNotes, phraseNotes } from './chart.js'
 
 // Order of work that falls on the same millisecond.
-const ORDER = { boundary: -1, switch: 0, restart: 1, press: 2, deadline: 3 }
+const ORDER = { boundary: -1, turn: 0, press: 2, deadline: 3 }
+// Auto-turn tries the part to the right, then the left, then behind.
+const AUTO_TURN_STEPS = [1, 3, 2]
 
 const compare = (a, b) => a.timeMs - b.timeMs || a.order - b.order || a.seq - b.seq
-const noteKey = (part, noteMs) => part + '@' + noteMs
+const partIndex = (part) => PLAYABLE_PARTS.indexOf(part)
 
-function initialState() {
+function initialState(selected) {
   return {
-    last: { timeMs: -Infinity, order: 0, seq: 0 }, // last processed point
     inputIndex: 0, // inputs in the log already processed
-    originMs: 0, // song time of bar 1 of the current section
-    selected: PLAYABLE_PARTS[0],
+    nextPhrase: 1, // the next phrase boundary is at nextPhrase * PHRASE_MS
+    deadlineIndex: PLAYABLE_PARTS.map(() => 0), // per part, the next note whose window has not closed
+    selected,
+    lastAutoTurnMs: -Infinity,
+    // status: idle | captured. attempts: phrase index -> notes hit in that phrase.
+    // lostPhrase: the phrase a mistake cost. Only notes whose window opens at or
+    // after availableFromMs can be missed.
+    parts: Object.fromEntries(PLAYABLE_PARTS.map((part) => [part, {
+      status: 'idle', capturedAtMs: null, availableFromMs: 0, attempts: {}, lostPhrase: -1, lostAtMs: -Infinity,
+    }])),
+    hitNotes: {}, // note id -> note time: each note can be hit once
+    spentNotes: {}, // note id -> note time: an off-window press already cost this note
+    score: 0,
+    multiplier: 1,
     streak: 0,
-    // status: idle | captured | broken. attempts: phrase index -> hits recorded.
-    // Only notes whose hit window opens at or after availableFromMs can miss.
-    parts: Object.fromEntries(PLAYABLE_PARTS.map((part) => [part, { status: 'idle', availableFromMs: 0, attempts: {} }])),
-    hitNotes: {}, // note key -> note song time, so no note is hit twice
+    bestStreak: 0,
+    hits: 0,
+    misses: 0,
+    captures: 0,
+    fullBands: 0,
+    done: false,
   }
 }
 
@@ -35,171 +52,176 @@ export function eventKey(event) {
   return [event.type, event.part, event.atMs, event.to ?? event.noteMs ?? ''].join(':')
 }
 
-export function createEngine({ hitWindowMs = config.hitWindowMs, fadeMs = config.fadeMs } = {}) {
+export function createEngine({ hitWindowMs = config.hitWindowMs, autoTurn = config.autoTurn, selected = PLAYABLE_PARTS[0] } = {}) {
+  const { perfectWindowMs, nearNoteMs, autoTurnGuardMs, scoring } = config
   const log = []
   const events = []
   const pressLog = []
   const checkpoints = [] // state just before each processed phrase boundary
-  const start = { timeMs: -Infinity, state: initialState(), eventCount: 0, pressCount: 0 }
+  const start = { timeMs: -Infinity, state: initialState(selected), eventCount: 0, pressCount: 0 }
   let state = structuredClone(start.state)
   let clockMs = -Infinity
   let seq = 0
   let drained = 0
   const delivered = new Set()
-  const corrections = []
 
   const emit = (event) => events.push(event)
 
-  function boundaryAtOrAfter(timeMs) {
-    const m = Math.max(0, Math.ceil((timeMs - state.originMs) / PHRASE_MS))
-    return state.originMs + m * PHRASE_MS
-  }
-
   function nextPoint() {
-    const { last, originMs } = state
-    let boundaryMs = boundaryAtOrAfter(last.timeMs)
-    if (boundaryMs === last.timeMs) boundaryMs += PHRASE_MS
-    let next = { type: 'boundary', timeMs: boundaryMs, order: ORDER.boundary, seq: 0 }
-    const input = state.inputIndex < log.length ? log[state.inputIndex] : null
+    let next = { type: 'boundary', timeMs: state.nextPhrase * PHRASE_MS, order: ORDER.boundary, seq: 0 }
+    const input = log[state.inputIndex]
     if (input && compare(input, next) < 0) next = input
     PLAYABLE_PARTS.forEach((part, i) => {
-      const fromMs = Math.max(0, Math.floor(last.timeMs - originMs - hitWindowMs))
-      const deadline = notesBetween(part, fromMs, fromMs + LOOP_MS)
-        .map((note) => ({ type: 'deadline', part, note, timeMs: originMs + note.timeMs + hitWindowMs, order: ORDER.deadline, seq: i }))
-        .find((point) => compare(point, last) > 0)
+      const note = partNotes(part)[state.deadlineIndex[i]]
+      if (!note) return
+      const deadline = { type: 'deadline', part, note, timeMs: note.timeMs + hitWindowMs, order: ORDER.deadline, seq: i }
       if (compare(deadline, next) < 0) next = deadline
     })
     return next
   }
 
   function run(untilMs) {
-    for (let point = nextPoint(); point.timeMs < untilMs; point = nextPoint()) {
+    for (let point = nextPoint(); !state.done && point.timeMs < untilMs; point = nextPoint()) {
       if (point.type === 'boundary') {
         checkpoints.push({ timeMs: point.timeMs, state: structuredClone(state), eventCount: events.length, pressCount: pressLog.length })
+        phraseBoundary(point.timeMs)
+      } else if (point.type === 'deadline') {
+        deadline(point)
+      } else {
+        state.inputIndex++
+        if (point.type === 'turn') manualTurn(point)
+        else press(point)
       }
-      if (point === log[state.inputIndex]) state.inputIndex++
-      apply(point)
-      state.last = { timeMs: point.timeMs, order: point.order, seq: point.seq }
     }
-  }
-
-  function apply(point) {
-    if (point.type === 'boundary') phraseBoundary(point.timeMs)
-    else if (point.type === 'switch') switchPart(point)
-    else if (point.type === 'restart') restart(point.timeMs)
-    else if (point.type === 'press') press(point)
-    else if (point.type === 'deadline') deadline(point)
   }
 
   function phraseBoundary(boundaryMs) {
-    const m = Math.round((boundaryMs - state.originMs) / PHRASE_MS)
-    const ended = m - 1 // index of the phrase that just finished
-    for (const [key, noteMs] of Object.entries(state.hitNotes)) {
-      if (noteMs < boundaryMs - PHRASE_MS) delete state.hitNotes[key]
+    const k = state.nextPhrase++
+    // Hit and spent marks are only needed while their note can still be judged or drawn.
+    for (const marks of [state.hitNotes, state.spentNotes]) {
+      for (const [id, noteMs] of Object.entries(marks)) if (noteMs < boundaryMs - PHRASE_MS) delete marks[id]
     }
-    if (m > 0 && m % PHRASES_PER_LOOP === 0) {
-      // Bar 1 of a new loop pass: every playable part starts over.
-      for (const part of PLAYABLE_PARTS) Object.assign(state.parts[part], { status: 'idle', availableFromMs: boundaryMs, attempts: {} })
-      emit({ type: 'reset', atMs: boundaryMs })
-      return
-    }
+    // Finished phrases are forgotten. An early hit on the next downbeat still counts.
     for (const part of PLAYABLE_PARTS) {
-      const p = state.parts[part]
-      if (p.status === 'broken') {
-        Object.assign(p, { status: 'idle', availableFromMs: boundaryMs })
-        emit({ type: 'recover', part, atMs: boundaryMs })
-      } else if (p.status === 'idle' && ended >= 0 && p.attempts[ended] === phraseNotes(part, ended).length) {
-        p.status = 'captured'
-        emit({ type: 'capture', part, atMs: boundaryMs })
-      }
-      for (const phrase of Object.keys(p.attempts)) if (Number(phrase) <= ended) delete p.attempts[phrase]
+      const { attempts } = state.parts[part]
+      for (const phrase of Object.keys(attempts)) if (Number(phrase) < k) delete attempts[phrase]
+    }
+    if (k % PHRASES_PER_SECTION !== 0) return
+    // A new section: every part starts over.
+    const full = PLAYABLE_PARTS.every((part) => state.parts[part].status === 'captured')
+    for (const part of PLAYABLE_PARTS) {
+      Object.assign(state.parts[part], { status: 'idle', capturedAtMs: null, availableFromMs: boundaryMs, lostPhrase: -1 })
+    }
+    emit({ type: 'reset', atMs: boundaryMs, full, section: k / PHRASES_PER_SECTION })
+    if (k >= PHRASE_COUNT) {
+      state.done = true
+      emit({ type: 'done', atMs: boundaryMs })
     }
   }
 
-  function switchPart({ timeMs, direction = 1 }) {
+  function turn(timeMs, direction, auto) {
     const count = PLAYABLE_PARTS.length
-    state.selected = PLAYABLE_PARTS[(PLAYABLE_PARTS.indexOf(state.selected) + direction + count) % count]
+    state.selected = PLAYABLE_PARTS[(partIndex(state.selected) + direction + count) % count]
     const p = state.parts[state.selected]
     p.availableFromMs = Math.max(p.availableFromMs, timeMs)
+    emit({ type: 'turn', atMs: timeMs, direction, to: state.selected, auto })
   }
 
-  function restart(timeMs) {
-    // The new section's bar 1 begins one bar after the restart (a count-in bar).
-    state.originMs = timeMs + BAR_MS
-    state.streak = 0
-    for (const part of PLAYABLE_PARTS) {
-      const p = state.parts[part]
-      if (p.status === 'broken') emit({ type: 'gainRamp', part, atMs: timeMs, to: 1, durationMs: fadeMs })
-      Object.assign(p, { status: 'idle', availableFromMs: state.originMs, attempts: {} })
-    }
-    emit({ type: 'restart', atMs: timeMs, originMs: state.originMs })
+  function manualTurn({ timeMs, direction }) {
+    if (timeMs - state.lastAutoTurnMs < autoTurnGuardMs) return // the camera is still swinging
+    turn(timeMs, direction, false)
   }
 
   function press({ timeMs, lane }) {
     const part = state.selected
     const p = state.parts[part]
     const row = { songTimeMs: timeMs, button: lane, part, timingErrorMs: null, result: p.status }
-    if (p.status === 'idle') {
-      const chartMs = timeMs - state.originMs
-      const note = notesBetween(part, Math.floor(chartMs - hitWindowMs), Math.ceil(chartMs + hitWindowMs) + 1).find((n) =>
-        n.lane === lane && Math.abs(n.timeMs - chartMs) <= hitWindowMs && !(noteKey(part, state.originMs + n.timeMs) in state.hitNotes))
-      if (note) {
-        const noteMs = state.originMs + note.timeMs
-        const phrase = Math.floor(note.timeMs / PHRASE_MS)
-        state.hitNotes[noteKey(part, noteMs)] = noteMs
-        p.attempts[phrase] = (p.attempts[phrase] ?? 0) + 1
-        state.streak++
-        row.result = 'hit'
-        row.timingErrorMs = timeMs - noteMs
-        emit({ type: 'hit', part, atMs: timeMs, noteMs, note })
-      } else {
-        row.result = 'extra'
-        breakPart(part, timeMs, 'extra')
-      }
-    }
     pressLog.push(row)
+    if (p.status !== 'idle') return
+
+    const inWindow = (note, ms) => Math.abs(note.timeMs - timeMs) <= ms
+    const note = notesBetween(part, timeMs - hitWindowMs, timeMs + hitWindowMs + 1)
+      .find((n) => n.lane === lane && inWindow(n, hitWindowMs) && !(n.id in state.hitNotes))
+    if (note) {
+      const errorMs = timeMs - note.timeMs
+      state.hitNotes[note.id] = note.timeMs
+      const counts = note.phrase !== p.lostPhrase
+      if (counts) p.attempts[note.phrase] = (p.attempts[note.phrase] ?? 0) + 1
+      state.streak++
+      state.bestStreak = Math.max(state.bestStreak, state.streak)
+      state.hits++
+      state.score += (Math.abs(errorMs) <= perfectWindowMs ? scoring.perfectHit : scoring.hit) * state.multiplier
+      Object.assign(row, { result: 'hit', timingErrorMs: errorMs })
+      emit({ type: 'hit', part, atMs: timeMs, noteMs: note.timeMs, note, errorMs })
+      if (counts && p.attempts[note.phrase] === phraseNotes(part, note.phrase).length) capture(part, timeMs, note.phrase)
+      return
+    }
+
+    // Off the window: find the note the press was aimed at, on any lane. If it is on
+    // this lane, spend it so the same mistake is not also counted as a miss.
+    let near = null
+    for (const n of notesBetween(part, timeMs - nearNoteMs, timeMs + nearNoteMs + 1)) {
+      if (!inWindow(n, nearNoteMs) || n.id in state.hitNotes) continue
+      if (!near || Math.abs(n.timeMs - timeMs) < Math.abs(near.timeMs - timeMs)) near = n
+    }
+    if (near && near.lane === lane) state.spentNotes[near.id] = near.timeMs
+    row.result = 'extra'
+    breakPhrase(part, timeMs, 'extra', near && { deltaMs: Math.round(timeMs - near.timeMs), lane: near.lane })
   }
 
   function deadline({ part, note, timeMs }) {
+    state.deadlineIndex[partIndex(part)]++
     const p = state.parts[part]
-    const noteMs = state.originMs + note.timeMs
-    if (part === state.selected && p.status === 'idle' && !(noteKey(part, noteMs) in state.hitNotes) &&
-        noteMs - hitWindowMs >= p.availableFromMs) {
-      breakPart(part, timeMs, 'miss')
+    if (part === state.selected && p.status === 'idle' && !(note.id in state.hitNotes) && !(note.id in state.spentNotes) &&
+        note.timeMs - hitWindowMs >= p.availableFromMs) {
+      state.misses++
+      breakPhrase(part, timeMs, 'miss', null)
     }
   }
 
-  function breakPart(part, timeMs, reason) {
-    Object.assign(state.parts[part], { status: 'broken', attempts: {} })
+  // A mistake costs the phrase and the streak, never the part: it keeps playing
+  // and the next note is live straight away.
+  function breakPhrase(part, timeMs, reason, near) {
+    Object.assign(state.parts[part], { lostPhrase: Math.floor(timeMs / PHRASE_MS), lostAtMs: timeMs, attempts: {} })
     state.streak = 0
-    let recoverMs = boundaryAtOrAfter(timeMs)
-    if (recoverMs === timeMs) recoverMs += PHRASE_MS
-    emit({ type: 'break', part, atMs: timeMs, reason })
-    emit({ type: 'gainRamp', part, atMs: timeMs, to: 0, durationMs: fadeMs })
-    emit({ type: 'gainRamp', part, atMs: recoverMs, to: 1, durationMs: fadeMs })
+    state.multiplier = 1
+    emit({ type: 'break', part, atMs: timeMs, reason, near })
+  }
+
+  // A clean phrase captures the part as its last note lands; it plays itself until the section ends.
+  function capture(part, timeMs, phrase) {
+    Object.assign(state.parts[part], { status: 'captured', capturedAtMs: timeMs })
+    state.captures++
+    state.multiplier = Math.min(scoring.maxMultiplier, state.multiplier + 1)
+    state.score += scoring.capturePerNote * phraseNotes(part, phrase).length * state.multiplier
+    emit({ type: 'capture', part, atMs: timeMs })
+    if (PLAYABLE_PARTS.every((name) => state.parts[name].status === 'captured')) {
+      state.score += scoring.fullBand
+      state.fullBands++
+      emit({ type: 'full', atMs: timeMs })
+    }
+    if (autoTurn && part === state.selected) {
+      const i = partIndex(part)
+      const step = AUTO_TURN_STEPS.find((d) => state.parts[PLAYABLE_PARTS[(i + d) % PLAYABLE_PARTS.length]].status !== 'captured')
+      if (step) {
+        state.lastAutoTurnMs = timeMs
+        turn(timeMs, step === 3 ? -1 : step, true)
+      }
+    }
   }
 
   function rollback(timeMs) {
     while (checkpoints.length && checkpoints.at(-1).timeMs > timeMs) checkpoints.pop()
     const checkpoint = checkpoints.pop() ?? start // replay pushes it again
-    const alreadyDelivered = events.slice(checkpoint.eventCount, drained)
     state = structuredClone(checkpoint.state)
     events.length = checkpoint.eventCount
     pressLog.length = checkpoint.pressCount
-    run(clockMs)
     drained = Math.min(drained, checkpoint.eventCount)
-    // A fade-down already sent to the audio may no longer be true (a held-back
-    // press turned a provisional miss into a hit). Bring that part back up now.
-    const replayed = new Set(events.slice(checkpoint.eventCount).map(eventKey))
-    for (const event of alreadyDelivered) {
-      if (event.type === 'gainRamp' && event.to === 0 && !replayed.has(eventKey(event)) && state.parts[event.part].status !== 'broken') {
-        corrections.push({ type: 'gainRamp', part: event.part, atMs: clockMs, to: 1, durationMs: fadeMs })
-      }
-    }
+    run(clockMs)
   }
 
   return {
-    /** Add a press ({lane}), switch ({direction: -1 | 1}) or restart input at event.timeMs. */
+    /** Add a press ({lane}) or turn ({direction: -1 | 1}) input at event.timeMs. */
     input(event) {
       const entry = { ...event, order: ORDER[event.type], seq: seq++ }
       let i = log.length
@@ -208,14 +230,14 @@ export function createEngine({ hitWindowMs = config.hitWindowMs, fadeMs = config
       if (entry.timeMs < clockMs) rollback(entry.timeMs)
     },
 
-    /** Process everything strictly before clockMs. */
+    /** Process everything strictly before timeMs. */
     advance(timeMs) {
       if (timeMs <= clockMs) return
       clockMs = timeMs
       run(clockMs)
     },
 
-    /** Events not yet handed out, each delivered once, plus any gain corrections. */
+    /** Events not yet handed out, each delivered once even after a replay. */
     drainEvents() {
       const fresh = []
       for (const event of events.slice(drained)) {
@@ -226,31 +248,20 @@ export function createEngine({ hitWindowMs = config.hitWindowMs, fadeMs = config
         }
       }
       drained = events.length
-      return fresh.concat(corrections.splice(0))
+      return fresh
     },
 
-    /** idle | active | captured | broken for a playable part right now. */
-    partStatus(part) {
-      const p = state.parts[part]
-      if (p.status !== 'idle') return p.status
-      return part === state.selected || Object.keys(p.attempts).length > 0 ? 'active' : 'idle'
-    },
-
-    /** Whether the part should auto-play a note at songTimeMs, looking ahead past the next boundary. */
+    /** Whether a part plays itself at songTimeMs: from its capture until the next section starts. */
     isCapturedAt(part, songTimeMs) {
       const p = state.parts[part]
-      const boundaryMs = boundaryAtOrAfter(clockMs)
-      if (songTimeMs < boundaryMs) return p.status === 'captured'
-      const m = Math.round((boundaryMs - state.originMs) / PHRASE_MS)
-      if (m > 0 && m % PHRASES_PER_LOOP === 0) return false
-      if (p.status === 'captured') return true
-      return p.status === 'idle' && m > 0 && p.attempts[m - 1] === phraseNotes(part, m - 1).length
+      const sectionEndMs = Math.ceil(state.nextPhrase / PHRASES_PER_SECTION) * SECTION_MS
+      return p.status === 'captured' && songTimeMs >= p.capturedAtMs && songTimeMs < sectionEndMs
     },
 
     get clockMs() { return clockMs },
-    get originMs() { return state.originMs },
     get selected() { return state.selected },
-    get streak() { return state.streak },
+    /** The live engine state, for reading only. */
+    get state() { return state },
     /** Every deterministic output event so far, in decision order. */
     get events() { return events },
     get pressLog() { return pressLog },
