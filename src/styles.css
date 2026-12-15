@@ -1,0 +1,35 @@
+:root {
+  color-scheme: dark;
+  font-family: ui-monospace, Menlo, monospace;
+  background: #111;
+  color: #ddd;
+}
+
+main {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2rem;
+  padding: 1rem;
+}
+
+#calibration {
+  max-width: 22rem;
+}
+
+h1 {
+  font-size: 1.1rem;
+}
+
+button {
+  font: inherit;
+}
+
+canvas {
+  display: block;
+  max-width: 100%;
+  border: 1px solid #444;
+}
+
+.keys {
+  color: #888;
+}
