@@ -25,7 +25,8 @@
       ],
       "needs_human": false,
       "independent": false,
-      "status": "launching"
+      "status": "running",
+      "runId": "bff63f983ba35118dc50071b98c3a791"
     }
   ]
 }
