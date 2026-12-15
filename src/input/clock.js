@@ -1,6 +1,7 @@
 // Maps browser timestamps (performance.now(), event.timeStamp, Gamepad.timestamp,
 // all in the same millisecond domain) to song time: milliseconds of audio the
-// player is hearing, measured from song time 0, plus the calibration offset.
+// player is hearing, measured from song time 0. Press times also subtract the
+// audio offset from Settings (positive when presses land late).
 
 export function createClock(audioCtx, { offsetMs = 0, now = () => performance.now() } = {}) {
   let startContextTime = 0 // AudioContext seconds at song time 0
@@ -15,14 +16,19 @@ export function createClock(audioCtx, { offsetMs = 0, now = () => performance.no
     return audioCtx.currentTime + (perfMs - now()) / 1000
   }
 
-  const songTimeAt = (perfMs) => (contextTimeAt(perfMs) - startContextTime) * 1000 + offset
+  /** Song time being heard at performance time perfMs. */
+  const heardAt = (perfMs) => (contextTimeAt(perfMs) - startContextTime) * 1000
+  /** Song time of a press made at performance time perfMs. */
+  const songTimeAt = (perfMs) => heardAt(perfMs) - offset
 
   return {
     get offsetMs() { return offset },
     set offsetMs(ms) { offset = ms },
     /** Song time 0 plays at this AudioContext time (seconds). */
     startAt(contextTime) { startContextTime = contextTime },
+    heardAt,
     songTimeAt,
+    heardNow: () => heardAt(now()),
     now: () => songTimeAt(now()),
     /** AudioContext seconds at which a song time should sound. */
     audioTimeFor: (songTimeMs) => startContextTime + songTimeMs / 1000,
