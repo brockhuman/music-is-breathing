@@ -38,6 +38,8 @@ export const config = Object.freeze({
   schedulerIntervalMs: 25,
   // Milliseconds of AudioContext lead before the count-in bar starts.
   startLeadMs: 120,
+  // Presses more than this many milliseconds before bar 1 are count-in fidgets and ignored.
+  countInIgnoreMs: 150,
   // A mistake dips the part to this gain (0 to 1) over breakDipMs milliseconds,
   // then returns to full gain breakRecoverMs milliseconds after the mistake.
   breakDipGain: 0.4,
