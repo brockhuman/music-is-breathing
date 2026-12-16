@@ -2,15 +2,6 @@
   "version": 1,
   "repo": "brockhuman/music-is-breathing",
   "manager": "claude",
-  "run": {
-    "authorizedAt": "2026-12-15T04:09:06Z",
-    "scope": "item",
-    "mode": "safe",
-    "authorizedItemIds": [
-      "breathing-prototype"
-    ],
-    "builderMode": "boat"
-  },
   "items": [
     {
       "id": "readme-note",
@@ -76,11 +67,12 @@
       ],
       "needs_human": false,
       "independent": false,
-      "status": "ready-for-owner",
+      "status": "merged",
       "runId": "283a7ca2df9cbc0b6daa0ad2d8eec292",
       "prNumber": 4,
       "headSha": "7ecd5212a427a3a229e3e3db2d5391a93438dccc",
-      "followUpIssues": []
+      "followUpIssues": [],
+      "mergeSha": "a59a9b6aa065f5a8c0162a3a78eff1f81a443b1f"
     }
   ]
 }
